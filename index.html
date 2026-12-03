@@ -1124,9 +1124,10 @@ function Composer({seat, round, settings, receiverName, ownedIds, haveIds, onSub
   const pool = tier ? ITEMS.filter(i => i.tier === tier) : [];
   const shown = pool.filter(i => (tab === 'all' || i.slot === tab) && matchItem(i, q));
   const toggle = id => {
+    if (ownedIds.has(id) || (fixed && BY_ID[id].tier !== fixed)) return;
     setSel(s => s.includes(id) ? s.filter(x => x !== id) : (s.length >= HIDE_COUNT ? s : [...s, id]));
   };
-  const pickTier = t => { setTier(t); setSel([]); };
+  const pickTier = t => { setTier(t); };
   return html`<div className="flex flex-col gap-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div>
@@ -1136,11 +1137,11 @@ function Composer({seat, round, settings, receiverName, ownedIds, haveIds, onSub
       ${fixed ? html`<${TierChip} tier=${fixed}/>` : null}
     </div>
     ${!fixed ? html`<div>
-      <div className="muted mb-2" style=${{fontSize:'12px'}}>Хаос: выбери тир сам. Соперник не увидит его до конца раунда.</div>
+      <div className="muted mb-2" style=${{fontSize:'12px'}}>Хаос: можно загадать предметы разных тиров. Переключение тира не сбрасывает выбор.</div>
       <div className="flex flex-wrap gap-2">
         ${[1, 2, 3, 4].map(t => {
           const av = availableOfTier(t, ownedIds).length;
-          return html`<button key=${t} className=${cx('tierb', tier === t && 'on')} style=${{'--tc':'var(--t' + t + ')'}} disabled=${av < HIDE_COUNT} onClick=${() => pickTier(t)}>
+          return html`<button key=${t} className=${cx('tierb', tier === t && 'on')} style=${{'--tc':'var(--t' + t + ')'}} disabled=${av === 0 && !sel.some(id => BY_ID[id].tier === t)} onClick=${() => pickTier(t)}>
             <span className="tb-n">${ROMAN[t]}</span>
             <div className="disp tb-t">Тир ${t}</div>
             <div className="num tb-p"><${Soul}/> ${TIER_PRICE[t]}</div>
@@ -1160,7 +1161,7 @@ function Composer({seat, round, settings, receiverName, ownedIds, haveIds, onSub
               : html`<div key=${i} className="trayslot" style=${{width:'78px'}}>${i + 1}</div>`;
           })}
         </div>
-        <button className="btn gold" disabled=${sel.length !== HIDE_COUNT} onClick=${() => onSubmit(seat, tier, sel)}>Загадать</button>
+        <button className="btn gold" disabled=${sel.length !== HIDE_COUNT} onClick=${() => onSubmit(seat, fixed || (sel.every(id => BY_ID[id].tier === BY_ID[sel[0]].tier) ? BY_ID[sel[0]].tier : 0), sel)}>Загадать</button>
         <span className="muted num" style=${{fontSize:'12px'}}>выбрано ${sel.length} из ${HIDE_COUNT}</span>
       </div>
       ${sel.map(id => { const w = conflictWarn(haveIds || [], id, nameLang); return w ? html`<div key=${id} className="chip gold" style=${{whiteSpace:'normal'}}>⚠ ${w}</div>` : null; })}
@@ -1284,7 +1285,7 @@ function Stage({session, d, peek}){
           ${phase === 'hide' ? 'Загадывание' : phase === 'recap' ? 'Итог раунда' : (phase === 'vote' || phase === 'choose') ? 'Спор: замена предмета' : 'Выбор карты'}
         </div>
         <div className="flex flex-wrap gap-2">
-          ${roundTier ? html`<${TierChip} tier=${roundTier}/>` : html`<span className="chip gold">Хаос: тир выбирает каждый</span>`}
+          ${roundTier ? html`<${TierChip} tier=${roundTier}/>` : html`<span className="chip gold">Хаос: любые тиры</span>`}
         </div>
       </div>
       <div className="mt-2 flex flex-wrap gap-2">
@@ -1375,7 +1376,7 @@ function Results({session, d, onExit}){
             ${Array.from({length:settings.rounds}, (_, i) => {
               const a = moves.A[i + 1] || {}, b = moves.B[i + 1] || {};
               const cell = (m, s, rr) => m.pick ? html`<span className="inl"><${ItemIcon} item=${BY_ID[m.pick.id]} size=${22}/>${BY_ID[m.pick.id].name[nameLang]}${(d.history || []).filter(h => h.owner === s && h.round === rr).map((h, k) => html`<span key=${k} className="muted"> · заменено: ${h.replacement ? BY_ID[h.victim].name[nameLang] + ' → ' + BY_ID[h.replacement].name[nameLang] : BY_ID[h.victim].name[nameLang]}</span>`)}</span>` : '-';
-              const off = m => m.hide ? html`<span className="tchip" style=${{'--tc':'var(--t' + m.tier + ')'}}>Т${m.tier}</span>` : '-';
+              const off = m => m.hide ? [...new Set(m.hide.map(id => BY_ID[id].tier))].sort((a,b)=>a-b).map(t => html`<span key=${t} className="tchip" style=${{'--tc':'var(--t' + t + ')'}}>Т${t}</span>`) : '-';
               return html`<tr key=${i}><td className="num">${i + 1}</td><td>${cell(a, 'A', i + 1)}</td><td>${cell(b, 'B', i + 1)}</td><td>${off(a)}</td><td>${off(b)}</td></tr>`;
             })}
           </tbody>
@@ -1720,7 +1721,7 @@ function RulesModal({onClose}){
       ${H('Перед игрой')}
       ${L(['**Комната:** один создаёт её и шлёт код или ссылку другу.', '**Герой:** хост выбирает режим (один на двоих или у каждого свой), каждый выбирает героя сам. Если нужен один, а выбор разный, решает рулетка 50/50.'])}
       ${H('Слепой драфт')}
-      ${L(['Каждый раунд оба **загадывают сопернику 3 предмета** одного тира.', 'Потом каждый **вслепую берёт одну** из трёх карт соперника.', '**Баланс:** тир раунда общий. **Хаос:** тир выбираете сами.'])}
+      ${L(['Каждый раунд оба **загадывают сопернику 3 предмета**. В балансе — одного тира, в хаосе — любых.', 'Потом каждый **вслепую берёт одну** из трёх карт соперника.', '**Баланс:** тир раунда общий. **Хаос:** можно смешивать тиры.'])}
       ${H('Чёрный аукцион')}
       ${L(['Игрок **выставляет предмет**, соперник ставит первым, дальше перебиваете друг друга.', '**Пас** завершает торг: победитель платит последнюю ставку. Если ставок не было, предмет бесплатно уходит выставившему.', 'Потом роли меняются.'])}
       ${H('Угадай предмет')}
