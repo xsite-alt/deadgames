@@ -468,6 +468,15 @@ body.no-anim .rl-wheel{animation:none}
   .brand{min-width:0;flex-wrap:wrap;text-align:left}
   .match-actions .btn{min-height:44px}
 }
+
+.series-panel{display:grid;gap:10px}
+.series-row,.series-actions,.series-score{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.series-row{justify-content:space-between}
+.series-score span,.series-actions .btn{overflow-wrap:anywhere;max-width:100%}
+.series-score b{font-size:20px;color:var(--gold2)}
+.series-controls{border-top:1px solid var(--edge);padding-top:10px}
+.series-controls:not(.series-row)>*+*{margin-top:8px}
+@media(max-width:480px){.series-actions .btn,.series-controls>.btn{min-height:44px}}
 </style>
 </head>
 <body>
@@ -480,7 +489,7 @@ body.no-anim .rl-wheel{animation:none}
 <script src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.umd.js"></script>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.89.0/dist/umd/supabase.js"></script>
-<script src="deadgames-supabase.js?v=20261203-lobby"></script>
+<script src="deadgames-supabase.js?v=20261203-series"></script>
 <script id="logic">
 /* ======================= КАТАЛОГ ПРЕДМЕТОВ (динамическая загрузка) =======================
    Хардкода нет: при старте качаем предметы из Deadlock Assets API (сообщество датамайнеров) на английском и русском,
@@ -1008,6 +1017,56 @@ function RoomNotices({offline,error,wErr,clearErr}){
   <//>`;
 }
 
+function SeriesSetup({cfg,setCfg}){
+  return html`<div className="flex flex-col gap-2">
+    <div className="panel-h">Формат новой комнаты</div>
+    <${Seg} value=${cfg.series?'series':'single'} onChange=${value=>setCfg({...cfg,series:value==='series'})}
+      options=${[{v:'single',l:'Один матч'},{v:'series',l:'До двух побед'}]}/>
+  </div>`;
+}
+
+function SeriesPanel({series,seats,me,automatic,offline,dispatch}){
+  const [busy,setBusy]=useState(false);
+  if(!series) return null;
+  const {gameId,gameNumber,wins,votes,result,winner,ready}=series;
+  const opponent=other(me);
+  const name=seat=>seats[seat]?.name||(seat==='A'?'Игрок А':'Игрок Б');
+  const outcome=seat=>seat==='D'?'Ничья':name(seat);
+  const act=async(t,outcomeSeat)=>{
+    setBusy(true);
+    try{await dispatch({t,result:outcomeSeat,gameId});}
+    finally{setBusy(false);}
+  };
+  const mismatch=!!(votes[me]&&votes[opponent]&&votes[me]!==votes[opponent]);
+  return html`<section className="panel p-3 series-panel" aria-label="Серия до двух побед">
+    <div className="series-row">
+      <div><h2 className="panel-h">До двух побед</h2><div className="muted">Матч ${gameNumber}</div></div>
+      <div className="series-score" aria-label="Счёт серии" aria-live="polite">
+        <span>${name('A')} <b className="disp num">${wins.A}</b></span>
+        <span aria-hidden="true">–</span>
+        <span><b className="disp num">${wins.B}</b> ${name('B')}</span>
+      </div>
+    </div>
+    ${ready&&!result&&!automatic?html`<div className="series-controls">
+      <p>После боя в Deadlock оба отметьте результат.</p>
+      <div className="series-actions">
+        ${['A','B','D'].map(seat=>html`<button key=${seat} className=${cx('btn','sm',votes[me]===seat&&'gold')}
+          disabled=${offline||busy||votes[me]===seat} aria-pressed=${votes[me]===seat} onClick=${()=>act('series_report',seat)}>
+          ${seat==='D'?'Ничья':'Победа: '+name(seat)}</button>`)}
+      </div>
+      ${mismatch?html`<p className="muted" role="status">Результаты расходятся. Ты: ${outcome(votes[me])}. ${name(opponent)}: ${outcome(votes[opponent])}. Можно изменить выбор.</p>`
+        :votes[me]?html`<p className="muted" role="status">Результат отмечен. Ждём подтверждения от ${name(opponent)}.</p>`
+        :votes[opponent]?html`<p className="muted" role="status">${name(opponent)} уже отметил результат.</p>`:null}
+    </div>`:null}
+    ${result?html`<div className="series-row series-controls">
+      <p role="status">${winner?'Победитель серии — '+name(winner):result==='D'?'Ничья. Счёт серии без изменений.':'Матч выиграл игрок '+name(result)+'.'}</p>
+      <button className="btn gold" disabled=${offline||busy} onClick=${()=>act(winner?'series_restart':'series_next')}>
+        ${winner?'Новая серия':'Следующий матч'}
+      </button>
+    </div>`:null}
+  </section>`;
+}
+
 function RoomLoading({code,offline,error,loaded,onExit}){
   return html`<div className="panel p-5 text-center mx-auto" style=${{maxWidth:'520px'}}>
     <div className="panel-h">${loaded?'Комната недоступна':'Подключаемся к комнате '+code+'…'}</div>
@@ -1164,6 +1223,22 @@ function useSupabaseRoom(code,readSnapshot,actionRpc){
         const next=await read();
         if(!next||next.id!==prev.id) throw e;
         const before=prev.snapshot,after=next.snapshot;
+        if(typeof payload.t==='string'&&payload.t.startsWith('series_')){
+          const latest=after.series;
+          if(!latest) throw e;
+          if(latest.gameId!==payload.gameId){
+            if(payload.t!=='series_report') return;
+            throw e;
+          }
+          if(payload.t==='series_report'){
+            if(latest.result===payload.result) return;
+            if(latest.ready&&!latest.result&&latest.votes[prev.me]===before.series?.votes[prev.me]){
+              await send(next.revision);
+              return;
+            }
+          }
+          throw e;
+        }
         if(payload.t==='rematch'&&(
           before.meta?.seed!==after.meta?.seed||before.match!==after.match||
           (before.phase==='reveal'&&after.phase==='build')
@@ -1199,10 +1274,10 @@ function useSupabaseRoom(code,readSnapshot,actionRpc){
 
 function useOnlineSession(code){
   const {current,offline,error,wErr,dispatch,clearErr}=useSupabaseRoom(code,dgDraftRead,'deadgames_draft_action');
-  const {meta,seats={},moves={A:{},B:{}},hero,board}=current?.snapshot||{};
+  const {meta,seats={},moves={A:{},B:{}},hero,board,series}=current?.snapshot||{};
   const mySeat=current?.me;
   return {
-    kind:'online',meta,seats,hero,board,moves,mySeat,
+    kind:'online',meta,seats,hero,board,moves,mySeat,series,dispatch,
     names:{A:seats.A?.name||'Игрок А',B:seats.B?.name||'Игрок Б'},
     settings:meta,viewerSeats:mySeat?[mySeat]:[],loaded:current!==undefined,offline,error,wErr,clearErr,
     hide:(_seat,round,_tier,ids)=>dispatch({t:'hide',round,ids}),
@@ -1486,10 +1561,10 @@ function Results({session, d, onExit, onRematch}){
       ${winner ? null : html`<div className="muted mt-1" style=${{fontSize:'14px'}}>Предметы выбраны. Удачи!</div>`}
       <div className="muted num mt-1">${names.A} <${Soul}/>${sum.A} · ${names.B} <${Soul}/>${sum.B}${winner ? html` · разница <${Soul}/>${Math.abs(sum.A - sum.B)}` : ''}</div>
       <${MatchCmds}/>
-      <div className="mt-4 match-actions">
+      ${!session.series?html`<div className="mt-4 match-actions">
         <button className="btn gold" onClick=${onRematch} disabled=${session.offline}>Реванш</button>
         ${session.kind==='local'?html`<button className="btn" onClick=${onExit}>Выйти</button>`:null}
-      </div>
+      </div>`:null}
     </div>
     <div className="grid gap-4 md:grid-cols-2">${col('A')}${col('B')}</div>
     <div className="panel p-4">
@@ -1591,6 +1666,7 @@ function OnlineRoom({code,onLeave,onCancel}){
   return html`<div className="flex flex-col gap-3">
     <${RoomToolbar} game="draft" code=${code} me=${s.mySeat} seats=${s.seats} onExit=${onLeave}/>
     <${RoomNotices} offline=${s.offline} error=${s.error} wErr=${s.wErr} clearErr=${s.clearErr}/>
+    <${SeriesPanel} series=${s.series} seats=${s.seats} me=${s.mySeat} offline=${s.offline} dispatch=${s.dispatch}/>
     ${view}
   </div>`;
 }
@@ -1644,6 +1720,7 @@ function Lobby({cfg, setCfg, names, setNames, conn, setConn, dbh, onStartLocal, 
       <div className="text-center"><button className="btn gold" style=${{fontSize:'17px',padding:'14px 34px'}} onClick=${onStartLocal}>Начать игру</button></div>
     </div>` : html`<div className="panel p-5 flex flex-col gap-4">
       <div className="panel-h">Онлайн-комната</div>
+      <${SeriesSetup} cfg=${cfg} setCfg=${setCfg}/>
       ${off ? html`<p className="muted">Онлайн-режим пока переносится на Supabase. Локальный режим работает.</p>` : null}
       ${hashRoomD() ? html`<div className="chip gold" style=${{whiteSpace:'normal'}}>Тебя пригласили в комнату ${hashRoomD()}. Введи ник и нажми «Войти».</div>` : null}
       <div>
@@ -2499,7 +2576,7 @@ function AuctionBoard({st, controls, dispatch: dispatch0, onExit}){
         ${st.phase === 'lobby' ? 'Ждём второго игрока' : st.phase === 'done' ? 'Торги закончены' : st.phase === 'nominate' ? names[nom] + ' выставляет предмет' : st.phase === 'dispute' ? 'Спор: замена предмета' : 'Ставка: ' + (bid.by ? '$' + bid.amount + ' (' + names[bid.by] + ')' : 'пока нет')}
       </div>
       ${st.phase !== 'done' && controls.length === 2 ? html`<div className="mt-2"><button className="btn sm danger" onClick=${() => sure ? onExit() : setSure(true)}>${sure ? 'Точно выйти?' : 'Выйти'}</button></div>` : null}
-      ${st.phase === 'done' ? html`<div className="muted mt-1">Предметы куплены. Удачи в бою!</div><${MatchCmds}/><div className="mt-3 flex justify-center gap-2"><button className="btn gold" onClick=${() => dispatch({t:'rematch'})}>Реванш</button><button className="btn" onClick=${onExit}>Выйти</button></div>` : null}
+      ${st.phase === 'done' ? html`<div className="muted mt-1">Предметы куплены. Удачи в бою!</div><${MatchCmds}/><div className="mt-3 flex justify-center gap-2">${!st.series?html`<button className="btn gold" onClick=${() => dispatch({t:'rematch'})}>Реванш</button>`:null}<button className="btn" onClick=${onExit}>Выйти</button></div>` : null}
     </div>
     <div className="grid gap-4 md:grid-cols-2">${money('A')}${money('B')}</div>
     ${st.phase === 'dispute' ? html`<${AuDispute} st=${st} names=${names} controls=${controls} dispatch=${dispatch}/>` : null}
@@ -2653,7 +2730,7 @@ function GuessBoard({st, controls, dispatch, onExit}){
     return html`<div className="flex flex-col gap-4">${scoreBar}<div className="panel p-6 text-center flex flex-col gap-3">
       <div className="panel-h">Раунды закончились</div>
       <p className="muted">${st.solo ? 'Твой результат: ' + sc.A + ' очк.' : nm('A') + ': ' + sc.A + ' · ' + nm('B') + ': ' + sc.B}</p>
-      <div className="flex flex-wrap justify-center gap-2">${controls.length ? html`<button className="btn gold" onClick=${() => dispatch({t:'rematch'})}>Реванш</button>` : null}<button className="btn" onClick=${onExit}>Выйти</button></div></div></div>`;
+      <div className="flex flex-wrap justify-center gap-2">${controls.length&&!st.series ? html`<button className="btn gold" onClick=${() => dispatch({t:'rematch'})}>Реванш</button>` : null}<button className="btn" onClick=${onExit}>Выйти</button></div></div></div>`;
   }
   if (!q) return html`<div className="panel p-6 text-center">Не удалось подобрать вопросы. Обнови страницу.<div className="mt-3"><button className="btn" onClick=${onExit}>Выйти</button></div></div>`;
   const mine=ans[me], stat=q.stats||(it?guStats(it):[]);
@@ -2697,6 +2774,8 @@ function OnlineSideRoom({path,hash,code,Board,onExit,onCancel}){
   return html`<div className="flex flex-col gap-4">
     <${RoomToolbar} game=${hash} code=${code} me=${current.me} seats=${current.snapshot.seats} onExit=${onExit}/>
     <${RoomNotices} offline=${offline} error=${error} wErr=${wErr} clearErr=${clearErr}/>
+    <${SeriesPanel} series=${current.snapshot.series} seats=${current.snapshot.seats} me=${current.me}
+      automatic=${path==='guess'} offline=${offline} dispatch=${dispatch}/>
     <${Board} st=${current.snapshot} controls=${[current.me]} dispatch=${a=>dispatch({...a,match:current.snapshot.match})} onExit=${onExit}/>
   </div>`;
 }
@@ -2763,6 +2842,7 @@ function RoomShell({cfg0,path,hash,title,desc,settings,settingsTitle='Настр
       <div className="panel p-5 flex flex-col gap-4"><div className="panel-h">${settingsTitle}</div>${settings({cfg,setCfg})}
         ${init?html`<button className="btn gold" onClick=${startLocal}>${solo?'Играть одному':'Играть на одном экране'}</button>`:null}</div>
       <div className="panel p-5 flex flex-col gap-3"><div className="panel-h">Онлайн с другом</div>
+        <${SeriesSetup} cfg=${cfg} setCfg=${setCfg}/>
         ${!dgClient?html`<p className="muted">Нет связи с Supabase. Обнови страницу.</p>`:null}
         ${invited?html`<div className="chip gold" style=${{whiteSpace:'normal'}}>Тебя пригласили в комнату ${invited}. Введи ник и нажми «Войти».</div>`:null}
         <input className="fld" placeholder="Твой ник" maxLength="20" value=${nick} onChange=${e=>{setNick(e.target.value);store.set('bd_nick',e.target.value);}}/>
@@ -2801,17 +2881,17 @@ function BudgetBoard({st, controls, dispatch, onExit}){
   const toggle = it => setDraft(d => d.includes(it.id) ? d.filter(x => x !== it.id) : (can(it) ? d.concat(it.id) : d));
   const sum = ids => (ids || []).reduce((t, id) => t + BY_ID[id].price, 0);
   const rows = ids => (ids || []).map(id => { const it = BY_ID[id]; return html`<div key=${id} ...${tipHandlers(ui, it)} className="flex items-center gap-2"><${ItemIcon} item=${it} size=${28}/><span style=${{flex:1}}>${it.name[nameLang]}</span><span className="muted num"><${Soul} size=${9}/> ${it.price}</span></div>`; });
-  const head = html`<div className="panel p-3 flex flex-wrap items-center justify-between gap-3"><span className="muted disp" style=${{fontSize:'13px'}}>Бюджетный билд · бюджет ${cfg.budget} · до ${cfg.max} предметов</span><div className="flex flex-wrap gap-3">${['A', 'B'].map(x => html`<span key=${x} className="chip" style=${me === x ? {borderColor:'var(--gold2)',color:'var(--gold2)'} : null}>${nm(x)}: <b className="num">${sc[x]}</b></span>`)}</div></div>`;
+  const head = html`<div className="panel p-3 flex flex-wrap items-center justify-between gap-3"><span className="muted disp" style=${{fontSize:'13px'}}>Бюджетный билд · бюджет ${cfg.budget} · до ${cfg.max} предметов</span>${!st.series?html`<div className="flex flex-wrap gap-3">${['A', 'B'].map(x => html`<span key=${x} className="chip" style=${me === x ? {borderColor:'var(--gold2)',color:'var(--gold2)'} : null}>${nm(x)}: <b className="num">${sc[x]}</b></span>`)}</div>`:null}</div>`;
   if (st.phase === 'lobby') return html`<${WaitPanel} onExit=${onExit}/>`;
   if (st.phase === 'reveal'){
     const text = ['A', 'B'].map(x => nm(x) + ' (' + sum(picks[x]) + '): ' + (picks[x] || []).map(id => BY_ID[id].name[nameLang]).join(', ')).join('\n');
     return html`<div className="flex flex-col gap-4">${head}
       <div className="grid gap-4 md:grid-cols-2">${['A', 'B'].map(x => html`<div key=${x} className=${cx('panel p-4 flex flex-col gap-2', st.res === x && 'active')}><div className="panel-h">${nm(x)}</div>${rows(picks[x])}<div className="muted num">Потрачено ${sum(picks[x])} из ${cfg.budget}</div></div>`)}</div>
-      <div className="panel p-4 flex flex-wrap items-center gap-2"><span>Играйте матч с этими билдами. Кто победил?</span>
-        ${st.res ? html`<span className="chip ok">${st.res === 'D' ? 'Ничья' : 'Победил(а) ' + nm(st.res)}</span>` : (controls.length ? ['A', 'B', 'D'].map(w => html`<button key=${w} className="btn sm" onClick=${() => dispatch({t:'win', w})}>${w === 'D' ? 'Ничья' : nm(w)}</button>`) : null)}
+      <div className="panel p-4 flex flex-wrap items-center gap-2"><span>${st.series?'Играйте матч с этими билдами.':'Играйте матч с этими билдами. Кто победил?'}</span>
+        ${st.series?null:st.res ? html`<span className="chip ok">${st.res === 'D' ? 'Ничья' : 'Победил(а) ' + nm(st.res)}</span>` : (controls.length ? ['A', 'B', 'D'].map(w => html`<button key=${w} className="btn sm" onClick=${() => dispatch({t:'win', w})}>${w === 'D' ? 'Ничья' : nm(w)}</button>`) : null)}
         <button className="btn sm" onClick=${() => copyText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {})}>${copied ? 'Скопировано' : 'Копировать билды'}</button></div>
       <${MatchCmds}/>
-      <div className="match-actions">${controls.length ? html`<button className="btn gold" onClick=${() => dispatch({t:'rematch'})}>Реванш</button>` : null}<button className="btn" onClick=${onExit}>Выйти</button></div></div>`;
+      <div className="match-actions">${controls.length&&!st.series ? html`<button className="btn gold" onClick=${() => dispatch({t:'rematch'})}>Реванш</button>` : null}<button className="btn" onClick=${onExit}>Выйти</button></div></div>`;
   }
   if (!me) return html`<div className="panel p-6 text-center">Ты наблюдатель.<div className="mt-3"><button className="btn" onClick=${onExit}>Выйти</button></div></div>`;
   if (ready[me]) return html`<div className="flex flex-col gap-4">${head}<div className="panel p-6 text-center"><div className="spin" style=${{margin:'0 auto'}}></div><p className="mt-3">Билд отправлен. Ждём соперника…</p></div></div>`;
@@ -2903,7 +2983,7 @@ function CardsBoard({st, controls, dispatch, onExit}){
   if (st.phase === 'done'){
     const text = ['A', 'B'].map(x => nm(x) + ':\n' + g(x).map((c, i) => (i + 1) + '. ' + CA_DECK[c].t + ': ' + CA_DECK[c].d).join('\n')).join('\n\n');
     return html`<div className="flex flex-col gap-4"><div className="panel p-5 text-center"><div className="panel-h">Условия матча готовы</div><p className="muted">Играйте матч и выполняйте свои условия.</p></div>${lists}<${MatchCmds}/>
-      <div className="flex flex-wrap gap-2"><button className="btn" onClick=${() => copyText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {})}>${copied ? 'Скопировано' : 'Копировать итог'}</button>${controls.length ? html`<button className="btn gold" onClick=${() => dispatch({t:'rematch'})}>Реванш</button>` : null}<button className="btn" onClick=${onExit}>Выйти</button></div></div>`;
+      <div className="flex flex-wrap gap-2"><button className="btn" onClick=${() => copyText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {})}>${copied ? 'Скопировано' : 'Копировать итог'}</button>${controls.length&&!st.series ? html`<button className="btn gold" onClick=${() => dispatch({t:'rematch'})}>Реванш</button>` : null}<button className="btn" onClick=${onExit}>Выйти</button></div></div>`;
   }
   return html`<div className="flex flex-col gap-4">
     <div className="panel p-5 text-center flex flex-col gap-3 items-center">
