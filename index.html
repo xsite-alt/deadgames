@@ -996,86 +996,107 @@ function getUid(){
   } catch (e) { return 'u_' + Math.random().toString(36).slice(2, 12); }
 }
 
-/* Структура базы:
-   games/{CODE}/meta            {code, hostId, status:'lobby'|'playing', rounds, mode, order, createdAt}
-   games/{CODE}/seats/A|B       {uid, name, joinedAt}
-   games/{CODE}/moves/{A1,B3..} {seat, round, hide:[id,id,id], tier, pick:{idx,id}, ready}  */
-function useRoom(db, code){
-  const [st, setSt] = useState({meta:null, seats:{}, hero:{}, moves:{A:{}, B:{}}, got:{meta:false, seats:false, moves:false}, error:null, slow:false});
-  useEffect(() => {
-    if (!db || !code) return;
-    const base = db.ref('games/' + code);
-    const err = e => setSt(s => ({...s, error:(e && e.message) || 'Ошибка связи с Firebase'}));
-    const timer = setTimeout(() => setSt(s => (s.got.meta && s.got.seats && s.got.moves) ? s : {...s, slow:true}), 10000);
-    const rMeta = base.child('meta'), rSeats = base.child('seats'), rMoves = base.child('moves'), rHero = base.child('hero');
-    const onHero = rHero.on('value', snap => setSt(s => ({...s, hero:snap.val() || {}})), err);
-    const onMeta = rMeta.on('value', snap => setSt(s => ({...s, meta:snap.val(), got:{...s.got, meta:true}})), err);
-    const onSeats = rSeats.on('value', snap => setSt(s => ({...s, seats:snap.val() || {}, got:{...s.got, seats:true}})), err);
-    const onMoves = rMoves.on('value', snap => {
-      const m = {A:{}, B:{}}, v = snap.val() || {};
-      Object.keys(v).forEach(k => { const x = v[k]; if (x && m[x.seat]) m[x.seat][x.round] = x; });
-      setSt(s => ({...s, moves:m, got:{...s.got, moves:true}}));
-    }, err);
-    return () => {
-      clearTimeout(timer);
-      rMeta.off('value', onMeta); rSeats.off('value', onSeats); rMoves.off('value', onMoves); rHero.off('value', onHero);
+// Realtime is an invalidation signal. Read matching public and private revisions
+// together, with polling as a fallback after reload or a dropped connection.
+function useOnlineSession(code){
+  const [current,setCurrent]=useState(undefined),[error,setError]=useState(null),[wErr,setWErr]=useState(null);
+  const live=useRef(null),refreshRoom=useRef(null),writing=useRef(false),queuedLobbyAction=useRef(null);
+  useEffect(()=>{
+    let closed=false,channel=null,running=null,again=false;
+    const save=next=>{
+      if(closed || (next&&live.current&&next.revision<live.current.revision)) return;
+      live.current=next;
+      setCurrent(next);
+      setError(null);
     };
-  }, [db, code]);
-  return {...st, loaded: st.got.meta && st.got.seats && st.got.moves};
-}
+    const read=async()=>{
+      try{
+        const next=await dgDraftRead(code,await dgUser());
+        save(next);
+        if(next&&!closed&&!channel){
+          channel=dgClient.channel('draft-'+next.id+'-'+Math.random().toString(36).slice(2))
+            .on('postgres_changes',{event:'UPDATE',schema:'public',table:'game_state',filter:'room_id=eq.'+next.id},refresh)
+            .subscribe(status=>{if(status==='SUBSCRIBED') refresh();});
+        }
+        return closed?null:next;
+      }catch(e){
+        if(!closed) setError(dgError(e));
+        return null;
+      }
+    };
+    const refresh=()=>{
+      if(closed) return Promise.resolve(null);
+      if(running){again=true;return running;}
+      running=read().finally(()=>{
+        running=null;
+        if(again&&!closed){again=false;refresh();}
+      });
+      return running;
+    };
+    refreshRoom.current=read;
+    refresh();
+    const timer=setInterval(refresh,3000);
+    window.addEventListener('online',refresh);
+    return()=>{
+      closed=true;
+      refreshRoom.current=null;
+      window.removeEventListener('online',refresh);
+      clearInterval(timer);
+      if(channel) dgClient.removeChannel(channel);
+    };
+  },[code]);
 
-function useOnlineSession(db, uid, code){
-  const room = useRoom(db, code);
-  const [wErr, setWErr] = useState(null);
-  const {meta, seats, moves} = room;
-  const mySeat = seats.A && seats.A.uid === uid ? 'A' : (seats.B && seats.B.uid === uid ? 'B' : null);
-  const fail = e => setWErr((e && e.message) || 'Не удалось записать данные');
-  const write = useCallback((seat, round, patch) => {
-    db.ref('games/' + code + '/moves/' + seat + round).update({...patch, seat, round}).catch(fail);
-  }, [db, code]);
-  const names = {A:(seats.A && seats.A.name) || 'Игрок А', B:(seats.B && seats.B.name) || 'Игрок Б'};
-  const settings = meta ? {rounds:meta.rounds, mode:meta.mode, order:meta.order, hm:meta.hm || 'none', hA:meta.hA || '', hB:meta.hB || '', seed:meta.seed || meta.code || 'x'} : null;
-  return {
-    kind:'online', room, meta, seats, mySeat, names, settings, moves, wErr, clearErr:() => setWErr(null),
-    viewerSeats:mySeat ? [mySeat] : [], error:room.error,
-    hide:(seat, round, tier, ids) => write(seat, round, {hide:ids, tier}),
-    pick:(seat, round, idx, id) => write(seat, round, {pick:{idx, id}}),
-    ready:(seat, round) => write(seat, round, {ready:true}),
-    vote:(seat, round, v) => write(seat, round, {vote:v}),
-    choose:(seat, round, key, id) => db.ref('games/' + code + '/moves/' + seat + round + '/repl/' + key).set(id).catch(fail),
-    updateMeta:p => db.ref('games/' + code + '/meta').update(p).catch(fail),
-    heroPick:(seat, key) => db.ref('games/' + code + '/hero/' + seat).set(key).catch(fail)
+  const dispatch=async payload=>{
+    const prev=live.current;
+    if(!prev||!refreshRoom.current) return;
+    if(writing.current){
+      if(payload.t==='start'||(payload.t==='config'&&queuedLobbyAction.current?.t!=='start')){
+        queuedLobbyAction.current=payload;
+      }
+      return;
+    }
+    const read=refreshRoom.current;
+    const action=crypto.randomUUID();
+    const send=revision=>dgRpc('deadgames_draft_action',{
+      p_room:prev.id,p_action:action,p_revision:revision,p_payload:payload
+    });
+    writing.current=true;
+    setWErr(null);
+    try{
+      try{await send(prev.revision);}
+      catch(e){
+        if(e.message!=='STALE_REVISION') throw e;
+        const next=await read();
+        if(!next||next.id!==prev.id) throw e;
+        // Either player may finish the hero reveal.
+        if(payload.t!=='begin'||next.snapshot.meta.status!=='playing') await send(next.revision);
+      }
+    }catch(e){
+      if(refreshRoom.current===read) setWErr(dgError(e));
+    }finally{
+      if(refreshRoom.current===read) await read();
+      writing.current=false;
+      const next=queuedLobbyAction.current;
+      queuedLobbyAction.current=null;
+      if(next&&refreshRoom.current===read&&live.current?.snapshot.meta.status==='lobby') dispatch(next);
+    }
   };
-}
-
-async function createRoom(db, uid, name, cfg){
-  for (let i = 0; i < 6; i++){
-    const code = genCode();
-    const res = await db.ref('games/' + code + '/meta').transaction(cur => (
-      cur === null ? {code, ver:CAT_VER, seed:Math.random().toString(36).slice(2, 10), hostId:uid, status:'lobby', rounds:cfg.rounds, mode:cfg.mode, order:cfg.order, hm:cfg.hm || 'same', createdAt:Date.now()} : undefined
-    ));
-    if (!res.committed) continue;            // код уже занят, пробуем другой
-    await db.ref('games/' + code + '/seats/A').set({uid, name, joinedAt:Date.now()});
-    return code;
-  }
-  throw new Error('Не удалось создать комнату, попробуй ещё раз');
-}
-async function joinRoom(db, uid, rawCode, name){
-  const code = rawCode.trim().toUpperCase();
-  if (code.length < 4) throw new Error('Введи код комнаты');
-  const base = db.ref('games/' + code);
-  const metaSnap = await base.child('meta').once('value');
-  if (!metaSnap.exists()) throw new Error('Комната не найдена. Проверь код.');
-  const aSnap = await base.child('seats/A').once('value');
-  if (aSnap.exists() && aSnap.val().uid === uid) return code;   // это хост
-  const bSnap = await base.child('seats/B').once('value');
-  if (bSnap.exists() && bSnap.val().uid === uid) return code;   // уже сидим на месте Б
-  const mv = metaSnap.val();
-  if (mv.ver && CAT_VER && mv.ver !== CAT_VER) throw new Error('У вас разные версии каталога предметов (у хоста ' + mv.ver + ', у тебя ' + CAT_VER + '). Обнови страницу (Ctrl+F5) и попробуй ещё раз.');
-  if (mv.status !== 'lobby') throw new Error('Игра в этой комнате уже идёт');
-  const res = await base.child('seats/B').transaction(cur => (cur === null ? {uid, name, joinedAt:Date.now()} : undefined));
-  if (!res.committed) throw new Error('Комната уже заполнена');
-  return code;
+  const {meta,seats={},moves={A:{},B:{}},hero,board}=current?.snapshot||{};
+  const mySeat=current?.me;
+  return {
+    kind:'online',meta,seats,hero,board,moves,mySeat,
+    names:{A:seats.A?.name||'Игрок А',B:seats.B?.name||'Игрок Б'},
+    settings:meta,viewerSeats:mySeat?[mySeat]:[],loaded:current!==undefined,error,wErr,clearErr:()=>setWErr(null),
+    hide:(_seat,round,_tier,ids)=>dispatch({t:'hide',round,ids}),
+    pick:(_seat,round,idx)=>dispatch({t:'pick',round,idx}),
+    ready:(_seat,round)=>dispatch({t:'ready',round}),
+    vote:(_seat,round,vote)=>dispatch({t:'vote',round,vote}),
+    choose:(_seat,round,key,id)=>dispatch({t:'choose',round,key,id}),
+    updateMeta:cfg=>dispatch({t:'config',cfg}),
+    start:cfg=>dispatch({t:'start',cfg}),
+    begin:()=>dispatch({t:'begin'}),
+    heroPick:(_seat,key)=>dispatch({t:'hero',key})
+  };
 }
 
 /* ---------- инвентарь ---------- */
@@ -1182,7 +1203,7 @@ function TrioRow({hider, move, pickMove, picker, names, reveal, interactive, onP
     <div className="flex justify-center gap-4" style=${{paddingBottom:'12px'}}>
       ${Array.from({length:HIDE_COUNT}, (_, i) => {
         if (!hidden) return html`<div key=${i} className="trayslot" style=${{width:'80px'}}>${i + 1}</div>`;
-        const item = BY_ID[hidden[i]];
+        const item = hidden[i] ? BY_ID[hidden[i]] : null;
         const picked = i === pickedIdx;
         const faceUp = reveal || picked;
         const st = picked ? 'taken' : (reveal && pickMove ? 'faded' : (interactive ? 'pickable' : ''));
@@ -1371,7 +1392,7 @@ function Results({session, d, onExit}){
 /* ---------- игровое поле ---------- */
 function GameView({session, onExit}){
   const {settings, names, moves, viewerSeats} = session;
-  const d = useMemo(() => derive(settings, moves), [settings, moves]);
+  const d = useMemo(() => session.board || derive(settings, moves), [session.board, settings, moves]);
   const [peek, setPeek] = useState(false);
   const [sure, setSure] = useState(false);
   useEffect(() => { if (!sure) return; const t = setTimeout(() => setSure(false), 3500); return () => clearTimeout(t); }, [sure]);
@@ -1399,7 +1420,6 @@ function GameView({session, onExit}){
         ${steps.map((s, i) => html`<div key=${s[0]} className=${cx('step', i === idx && 'on', i < idx && 'done')}>${s[1]}</div>`)}
       </div>
     </div>
-    ${session.wErr ? html`<div className="panel p-3" style=${{borderColor:'var(--red)'}}>${session.wErr} <button className="btn sm ml-2" onClick=${session.clearErr}>Скрыть</button></div>` : null}
     <div className="grid gap-3 grid-cols-2 lg:grid-cols-[minmax(230px,1fr)_minmax(0,1.9fr)_minmax(230px,1fr)] items-start">
       <${Stage} session=${session} d=${d} peek=${peek}/>
       <div className="lg:order-1" style=${{minWidth:0}}><${Inventory} seat="A" name=${names.A} list=${d.inv.A} curRound=${d.round}
@@ -1411,19 +1431,20 @@ function GameView({session, onExit}){
 }
 
 /* ---------- онлайн-комната ---------- */
-function useDebouncedFn(fn, ms){
-  const t = useRef(null); const f = useRef(fn); f.current = fn;
-  return useCallback((...a) => { clearTimeout(t.current); t.current = setTimeout(() => f.current(...a), ms); }, [ms]);
-}
-function RoomLobby({session, onLeave, canWrite}){
+function RoomLobby({session, onLeave}){
   const {meta, seats, mySeat} = session;
   const isHost = mySeat === 'A';
   const [cfg, setCfg] = useState({rounds:meta.rounds, mode:meta.mode, order:meta.order, hm:meta.hm || 'same'});
   const [copied, setCopied] = useState(false);
   const [copiedL, setCopiedL] = useState(false);
-  const save = useDebouncedFn(c => session.updateMeta(c), 350);
+  const saveTimer=useRef(null);
+  useEffect(()=>()=>clearTimeout(saveTimer.current),[]);
   const view = isHost ? cfg : {rounds:meta.rounds, mode:meta.mode, order:meta.order, hm:meta.hm || 'same'};
-  const change = c => { setCfg(c); save(c); };
+  const change = next => {
+    setCfg(next);
+    clearTimeout(saveTimer.current);
+    saveTimer.current=setTimeout(()=>session.updateMeta(next),350);
+  };
   const bIn = !!(seats.B && seats.B.uid);
   return html`<div className="wide flex flex-col gap-4">
     <div className="panel p-5 text-center">
@@ -1448,28 +1469,27 @@ function RoomLobby({session, onLeave, canWrite}){
       <${SettingsPanel} cfg=${view} setCfg=${change} readOnly=${!isHost}/>
     </div>
     ${isHost ? html`<div className="text-center">
-      <button className="btn gold" style=${{fontSize:'17px',padding:'14px 34px'}} disabled=${!bIn || canWrite === false}
-        onClick=${() => session.updateMeta({status:'heroes', hm:cfg.hm || 'same'})}>К выбору героев</button>
+      <button className="btn gold" style=${{fontSize:'17px',padding:'14px 34px'}} disabled=${!bIn}
+        onClick=${() => { clearTimeout(saveTimer.current); session.start(cfg); }}>К выбору героев</button>
       ${!bIn ? html`<div className="muted mt-2" style=${{fontSize:'12px'}}>Кнопка включится, когда подключится Игрок Б.</div>` : null}
     </div>` : html`<div className="text-center muted">Ждём, пока хост начнёт игру…</div>`}
   </div>`;
 }
-function OnlineRoom({db, uid, code, canWrite, onLeave}){
-  const s = useOnlineSession(db, uid, code);
-  if (s.error) return html`<div className="panel p-5 text-center mx-auto" style=${{maxWidth:'520px'}}>
-    <div className="panel-h">Нет связи с комнатой</div><p className="muted mt-2">${s.error}</p><button className="btn mt-3" onClick=${onLeave}>В лобби</button></div>`;
-  if (!s.room.loaded) return html`<div className="panel p-5 text-center mx-auto" style=${{maxWidth:'520px'}}>
+function OnlineRoom({code,onLeave}){
+  const s=useOnlineSession(code);
+  if(!s.loaded) return html`<div className="panel p-5 text-center mx-auto" style=${{maxWidth:'520px'}}>
     <div className="panel-h">Подключаемся к комнате ${code}…</div>
-    ${s.room.slow ? html`<p className="muted mt-2">Ответ идёт дольше обычного. Данные могут быть недоступны, пока сеть не ответит.</p>` : null}
+    ${s.error?html`<p className="muted mt-2">${s.error}. Повторяем подключение…</p>`:null}
     <button className="btn sm mt-3" onClick=${onLeave}>Отмена</button></div>`;
-  if (!s.meta) return html`<div className="panel p-5 text-center mx-auto" style=${{maxWidth:'520px'}}>
-    <div className="panel-h">Комната не найдена</div><button className="btn mt-3" onClick=${onLeave}>В лобби</button></div>`;
-  if (s.meta.status === 'lobby'){
-    if (!s.mySeat) return html`<div className="panel p-5 text-center mx-auto" style=${{maxWidth:'520px'}}><div className="panel-h">Ты не в этой комнате</div><button className="btn mt-3" onClick=${onLeave}>В лобби</button></div>`;
-    return html`<${RoomLobby} session=${s} onLeave=${onLeave} canWrite=${canWrite}/>`;
-  }
-  if (s.meta.status === 'heroes') return html`<${DraftHeroes} session=${s} onLeave=${onLeave}/>`;
-  return html`<${GameView} session=${s} onExit=${onLeave}/>`;
+  if(!s.meta) return html`<div className="panel p-5 text-center mx-auto" style=${{maxWidth:'520px'}}>
+    <div className="panel-h">Комната недоступна</div><button className="btn mt-3" onClick=${onLeave}>В лобби</button></div>`;
+  const view=s.meta.status==='lobby'?html`<${RoomLobby} session=${s} onLeave=${onLeave}/>`
+    :s.meta.status==='heroes'?html`<${DraftHeroes} session=${s} onLeave=${onLeave}/>`
+    :html`<${GameView} session=${s} onExit=${onLeave}/>`;
+  return html`<${Fragment}>
+    ${s.error?html`<div className="panel p-3 mb-3" role="status">Связь с комнатой потеряна. Повторяем подключение…</div>`:null}
+    ${s.wErr?html`<div className="panel p-3 mb-3" role="alert">${s.wErr} <button className="btn sm ml-2" onClick=${s.clearErr}>Скрыть</button></div>`:null}
+    ${view}<//>`;
 }
 function LocalGameInner({run, onExit}){
   const session = useLocalSession(run.cfg, run.names);
@@ -1485,6 +1505,8 @@ function LocalGame({run, onExit}){
 function Lobby({cfg, setCfg, names, setNames, conn, setConn, dbh, onStartLocal, onCreate, onJoin, busy, error}){
   const [nick, setNick] = useState(() => store.get('bd_nick', ''));
   const [code, setCode] = useState(hashRoomD);
+  const invite=hashRoomD();
+  useEffect(()=>{if(invite)setCode(invite);},[invite]);
   const setNickS = v => { setNick(v); store.set('bd_nick', v); };
   const online = conn === 'online';
   const off = dbh.status !== 'ready';
@@ -1934,12 +1956,12 @@ function withHero(Inner){
     return html`<${Fragment}>${on && h.res ? html`<div className="flex flex-wrap justify-center gap-2 mb-3"><${HeroChips} s=${{hm:h.mode, hA:h.res.A, hB:h.res.B}}/></div>` : null}<${Inner} ...${p}/><//>`;
   };
 }
-// Драфт онлайн: статус комнаты 'heroes' между лобби и игрой. Выборы лежат в games/{код}/hero/{A|B}, результат записывает в meta тот, чей таймер сработал первым.
+// После анимации любой из игроков может попросить сервер начать первый раунд.
 function DraftHeroes({session, onLeave}){
-  const {meta, room, mySeat, names} = session, pick = room.hero || {};
+  const {meta, hero, mySeat, names} = session, pick = hero || {};
   const mode = meta.hm === 'diff' ? 'diff' : 'same', seed = meta.seed || meta.code || 'x', both = !!(pick.A && pick.B);
   const res = both ? heroResolve(mode, pick, seed) : null;
-  const go = () => { if (res) session.updateMeta({status:'playing', hA:res.A, hB:res.B}); };
+  const go = () => { if (res) session.begin(); };
   useEffect(() => { if (!both || !mySeat) return; const t = setTimeout(go, heroMs(res.coin) + (mySeat === 'A' ? 0 : 4000)); return () => clearTimeout(t); }, [both]);
   return html`<${HeroPick} hero=${{mode, seed, pick}} names=${names} controls=${mySeat ? [mySeat] : []} onPick=${(x, k) => session.heroPick(x, k)} onSkip=${both && mySeat ? go : null} onExit=${onLeave}/>`;
 }
@@ -3238,13 +3260,21 @@ function App(){
   const [conn, setConn] = useState('online');
   const [cfg, setCfg] = useState({rounds:8, mode:'balance', order:'ramp', hm:'same'});
   const [names, setNames] = useState({A:'Игрок А', B:'Игрок Б'});
-  const [roomCode0] = useState(() => !fbDb || hashRoomD() ? null : store.get('bd_room', null));
-  const [game, setGame] = useState(() => gameFromHash(location.hash) || (roomCode0 ? 'draft' : null));
-  useEffect(() => { const h = () => setGame(gameFromHash(location.hash)); window.addEventListener('hashchange', h); return () => window.removeEventListener('hashchange', h); }, []);
-  const openGame = g => { location.hash = g ? '#' + g : ''; setGame(g); };
+  const [route,setRoute]=useState(()=>location.hash);
+  const game=gameFromHash(route);
+  useEffect(()=>{
+    const changed=()=>setRoute(location.hash);
+    window.addEventListener('hashchange',changed);
+    return()=>window.removeEventListener('hashchange',changed);
+  },[]);
+  const openGame=g=>{location.hash=g?'#'+g:'';setRoute(location.hash);};
   const [localRun, setLocalRun] = useState(null);
-  const [roomCode, setRoomCode] = useState(() => !fbDb || hashRoomD() ? null : store.get('bd_room', null));
-  const [dbh] = useState(() => ({status:fbDb ? 'ready' : 'off', db:fbDb, uid:getUid(), canWrite:true}));
+  const [roomCode,setRoomCode]=useState(()=>{
+    const saved=store.get('bd_sb_draft',null);
+    const invite=hashRoomD();
+    return !invite||invite===saved?saved:null;
+  });
+  const dbh={status:dgClient?'ready':'off'};
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [cat, setCat] = useState({status:'loading'});
@@ -3262,20 +3292,24 @@ function App(){
   }, []);
   useEffect(() => { loadCat(); }, []);
 
-  useEffect(() => { if (dbh.status === 'ready' && roomCode) setConn('online'); }, [dbh.status]);
-
-  const leaveRoom = () => { store.set('bd_room', null); setRoomCode(null); setError(null); };
-  const create = async name => {
-    setBusy(true); setError(null);
-    try { const c = await createRoom(dbh.db, dbh.uid, name, cfg); store.set('bd_room', c); setRoomCode(c); }
-    catch(e){ setError((e && e.message) || 'Не удалось создать комнату'); }
-    setBusy(false);
+  const leaveRoom=()=>{
+    store.set('bd_sb_draft',null);
+    setRoomCode(null);
+    setError(null);
+    history.replaceState(null,'','#draft');
+    setRoute(location.hash);
   };
-  const join = async (code, name) => {
-    setBusy(true); setError(null);
-    try { const c = await joinRoom(dbh.db, dbh.uid, code, name); store.set('bd_room', c); setRoomCode(c); }
-    catch(e){ setError((e && e.message) || 'Не удалось войти в комнату'); }
-    setBusy(false);
+  const enterDraft=async (code,name)=>{
+    setBusy(true);
+    setError(null);
+    try{
+      const joined=await dgDraftEnter(code,name,cfg);
+      store.set('bd_sb_draft',joined);
+      setRoomCode(joined);
+      history.replaceState(null,'','#draft-'+joined);
+      setRoute(location.hash);
+    }catch(e){setError(dgError(e));}
+    finally{setBusy(false);}
   };
 
   let body;
@@ -3289,10 +3323,10 @@ function App(){
   else if (game === 'cards') body = html`<${Cards}/>`;
   else if (game === 'roulette') body = html`<${Roulette}/>`;
   else if (localRun) body = html`<${LocalGame} run=${localRun} onExit=${() => setLocalRun(null)}/>`;
-  else if (roomCode && dbh.status === 'ready') body = html`<${OnlineRoom} db=${dbh.db} uid=${dbh.uid} code=${roomCode} canWrite=${dbh.canWrite} onLeave=${leaveRoom}/>`;
+  else if (roomCode && dbh.status === 'ready' && (!hashRoomD() || hashRoomD()===roomCode)) body = html`<${OnlineRoom} key=${roomCode} code=${roomCode} onLeave=${leaveRoom}/>`;
   else body = html`<${Lobby} cfg=${cfg} setCfg=${setCfg} names=${names} setNames=${setNames} conn=${conn} setConn=${setConn} dbh=${dbh}
       onStartLocal=${() => setLocalRun({cfg:{...cfg}, names:{A:names.A.trim() || 'Игрок А', B:names.B.trim() || 'Игрок Б'}})}
-      onCreate=${create} onJoin=${join} busy=${busy} error=${error}/>`;
+      onCreate=${name=>enterDraft(null,name)} onJoin=${enterDraft} busy=${busy} error=${error}/>`;
 
   return html`<${PrefCtx.Provider} value=${prefs}><${TipHost}>
     <div className="shell">
