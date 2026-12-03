@@ -454,6 +454,8 @@ body.no-anim .rl-wheel{animation:none}
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.89.0/dist/umd/supabase.js"></script>
+<script src="deadgames-supabase.js"></script>
 <script id="logic">
 /* ======================= КАТАЛОГ ПРЕДМЕТОВ (динамическая загрузка) =======================
    Хардкода нет: при старте качаем предметы из Deadlock Assets API (сообщество датамайнеров) на английском и русском,
@@ -2785,11 +2787,83 @@ function BudgetBoard({st, controls, dispatch, onExit}){
     <div><button className="btn sm" onClick=${onExit}>Выйти</button></div></div>`;
 }
 const buInitH = withHeroInit(buInit), buReduceH = reduceH(buReduce), BudgetBoardH = withHero(BudgetBoard);
+function BudgetSupabaseShell({cfg0,settings,Board,title,desc}){
+  const invite=()=>/^#budget-([A-Za-z0-9]{4,8})$/.exec(location.hash)?.[1]?.toUpperCase()||'';
+  const [cfg,setCfg]=useState(cfg0),[nick,setNick]=useState(()=>store.get('bd_nick',''));
+  const [code,setCode]=useState(()=>invite()?null:store.get('bd_sb_budget',null)),[join,setJoin]=useState(invite);
+  const [online,setOnline]=useState(undefined),[err,setErr]=useState(null),[busy,setBusy]=useState(false);
+  const live=useRef(null),writing=useRef(false);
+  useEffect(()=>{
+    if(!code)return;
+    let dead=false,channel=null,running=false,again=false;
+    const refresh=async()=>{
+      if(dead)return;
+      if(running){again=true;return;}
+      running=true;
+      try{
+        const user=await dgUser(), next=await dgBudgetRead(code,user);
+        if(dead)return;
+        if(!live.current||!next||next.revision>=live.current.revision){live.current=next;setOnline(next);}
+        if(next&&!channel){
+          channel=dgClient.channel('budget-'+next.id+'-'+Math.random().toString(36).slice(2))
+            .on('postgres_changes',{event:'INSERT',schema:'public',table:'game_state',filter:'room_id=eq.'+next.id},refresh)
+            .on('postgres_changes',{event:'UPDATE',schema:'public',table:'game_state',filter:'room_id=eq.'+next.id},refresh)
+            .subscribe(status=>{if(status==='SUBSCRIBED')refresh();});
+        }
+      }catch(e){if(!dead){setErr(dgError(e));if(!live.current)setOnline(null);}}
+      finally{running=false;if(again&&!dead){again=false;refresh();}}
+    };
+    live.current=null;setOnline(undefined);refresh();
+    const timer=setInterval(refresh,4000);
+    return()=>{dead=true;clearInterval(timer);if(channel)dgClient.removeChannel(channel);live.current=null;};
+  },[code]);
+  const enter=async(create)=>{
+    if(writing.current)return;writing.current=true;setBusy(true);setErr(null);
+    try{
+      await dgUser();
+      const n=nick.trim()||'Игрок';
+      let c;
+      if(create){
+        for(let i=0;i<6;i++){
+          c=genCode();
+          try{await dgRpc('deadgames_budget_create',{p_code:c,p_nick:n,p_budget:cfg.budget,p_max:cfg.max,p_hm:cfg.hm,p_ver:CAT_VER});break;}
+          catch(e){if(e.code!=='23505'||i===5)throw e;c=null;}
+        }
+      }else{
+        c=join.trim().toUpperCase();
+        if(!/^[A-Z0-9]{4,8}$/.test(c))throw Error('Введи код комнаты');
+        await dgRpc('deadgames_budget_join',{p_code:c,p_nick:n,p_ver:CAT_VER});
+      }
+      if(!c)throw Error('Не удалось создать комнату');
+      store.set('bd_sb_budget',c);setCode(c);
+    }catch(e){setErr(dgError(e));}
+    finally{writing.current=false;setBusy(false);}
+  };
+  const leave=()=>{live.current=null;store.set('bd_sb_budget',null);setCode(null);setOnline(undefined);setErr(null);};
+  const dispatch=async(a)=>{
+    const r=live.current;if(!r||writing.current)return;
+    writing.current=true;setErr(null);
+    try{
+      await dgRpc('deadgames_budget_action',{p_room:r.id,p_action:crypto.randomUUID(),p_revision:r.revision,p_payload:a});
+    }catch(e){setErr(dgError(e));}
+    finally{
+      try{const next=await dgBudgetRead(code,await dgUser());if(live.current?.id===r.id&&next&&next.revision>=live.current.revision){live.current=next;setOnline(next);}}catch(e){if(live.current?.id===r.id)setErr(dgError(e));}
+      writing.current=false;
+    }
+  };
+  if(code){
+    if(online===undefined)return html`<div className="panel p-6 text-center"><div className="spin"></div><p className="muted mt-3">Подключаемся к комнате…</p><button className="btn mt-3" onClick=${leave}>Назад</button></div>`;
+    if(!online)return html`<div className="panel p-6 text-center"><p>Комната не найдена или нет связи.</p>${err?html`<pre className="err">${err}</pre>`:null}<button className="btn mt-3" onClick=${leave}>Назад</button></div>`;
+    const link=location.origin+location.pathname+'#budget-'+code;
+    return html`<div className="flex flex-col gap-4"><div className="panel p-3 flex flex-wrap items-center justify-between gap-2"><span>Комната <b className="disp" style=${{color:'var(--gold2)',letterSpacing:'.2em'}}>${code}</b></span><span className="flex gap-2"><${CopyBtn} text=${code}>Копировать код<//><${CopyBtn} text=${link}>Копировать ссылку<//></span></div>${err?html`<pre className="err">${err}</pre>`:null}<${Board} st=${online.snapshot} controls=${[online.me]} dispatch=${dispatch} onExit=${leave}/></div>`;
+  }
+  return html`<div className="flex flex-col gap-5"><div className="hero text-center"><h2 className="hero-t" style=${{fontSize:'clamp(30px,6vw,52px)'}}>${title}</h2><p className="muted" style=${{maxWidth:'60ch',margin:'0 auto'}}>${desc}</p></div><div className="grid gap-4 md:grid-cols-2"><div className="panel p-5 flex flex-col gap-4"><div className="panel-h">Настройки</div>${settings({cfg,setCfg})}</div><div className="panel p-5 flex flex-col gap-3"><div className="panel-h">Онлайн с другом</div>${invite()?html`<div className="chip gold">Тебя пригласили в комнату ${invite()}. Введи ник и нажми «Войти».</div>`:null}<input className="fld" placeholder="Твой ник" maxLength="20" value=${nick} onChange=${e=>{setNick(e.target.value);store.set('bd_nick',e.target.value);}}/><button className="btn gold" disabled=${busy||!dgClient} onClick=${()=>enter(true)}>Создать комнату</button><div className="flex gap-2"><input className="fld" placeholder="Код комнаты" maxLength="6" value=${join} onChange=${e=>setJoin(e.target.value)}/><button className="btn" disabled=${busy||!dgClient} onClick=${()=>enter(false)}>Войти</button></div>${err?html`<pre className="err">${err}</pre>`:null}</div></div></div>`;
+}
 function Budget(){
   const settings = ({cfg, setCfg}) => html`<${Fragment}>
     <div><div className="flex justify-between"><span>Бюджет душ</span><b className="disp num">${cfg.budget}</b></div><input type="range" min="3000" max="70000" step="1000" value=${cfg.budget} onChange=${e => setCfg({...cfg, budget:Number(e.target.value)})}/></div>
     <div><div className="flex justify-between"><span>Максимум предметов</span><b className="disp num">${cfg.max}</b></div><input type="range" min="4" max="12" step="1" value=${cfg.max} onChange=${e => setCfg({...cfg, max:Number(e.target.value)})}/></div><${HeroSetup} cfg=${cfg} setCfg=${setCfg}/><//>`;
-  return html`<${RoomShell} cfg0=${{budget:12000, max:8, hm:'same'}} path="budget" hash="budget" skey="bd_broom" title="Бюджетный билд" desc="У обоих одинаковый бюджет душ. Соберите билд втайне, потом откройте их одновременно и сыграйте матч." settings=${settings} init=${buInitH} reduce=${buReduceH} start="build" Board=${BudgetBoardH}/>`;
+  return html`<${BudgetSupabaseShell} cfg0=${{budget:12000, max:8, hm:'same'}} path="budget" hash="budget" skey="bd_broom" title="Бюджетный билд" desc="У обоих одинаковый бюджет душ. Соберите билд втайне, потом откройте их одновременно и сыграйте матч." settings=${settings} init=${buInitH} reduce=${buReduceH} start="build" Board=${BudgetBoardH}/>`;
 }
 
 /* ---------- Челлендж-карточки ---------- */
