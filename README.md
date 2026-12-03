@@ -1,8 +1,5 @@
-# Deadgames — Wave 0.1
+# Deadgames
 
-Исходная версия Deadlock Minigames (архив от 14.11.2026).
+Все онлайн-комнаты используют Supabase. На GitHub Pages сайт работает как статическое приложение. Гостевая сессия и код комнаты позволяют продолжить матч после перезагрузки.
 
-Этап 2: сохранение исходного проекта перед миграцией Firebase → Supabase.
-Не публиковать через GitHub Pages до замены старого подключения Firebase.
-Старый workflow очистки Firebase отключён и сохранён в `legacy/firebase-cleanup.yml.disabled`.
-Дизайн, игровые механики и файлы каталога не изменены.
+Миграции находятся в `supabase/migrations`. Старый сценарий очистки Firebase хранится в `legacy/firebase-cleanup.yml.disabled` и не запускается.

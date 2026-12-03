@@ -452,7 +452,7 @@ body.no-anim .rl-wheel{animation:none}
 <script src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.umd.js"></script>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.89.0/dist/umd/supabase.js"></script>
-<script src="deadgames-supabase.js?v=d2beb82"></script>
+<script src="deadgames-supabase.js?v=20261203-rooms"></script>
 <script id="logic">
 /* ======================= КАТАЛОГ ПРЕДМЕТОВ (динамическая загрузка) =======================
    Хардкода нет: при старте качаем предметы из Deadlock Assets API (сообщество датамайнеров) на английском и русском,
@@ -984,21 +984,9 @@ function useLocalSession(cfg, names){
   }), [sett, names, moves, patch]);
 }
 
-/* Legacy online modes are disabled until migrated; local modes remain available. */
-const fbDb = null;
-
-// Постоянный анонимный id игрока в этом браузере (без Firebase Auth).
-function getUid(){
-  try {
-    let u = localStorage.getItem('bd_uid');
-    if (!u){ u = 'u_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36); localStorage.setItem('bd_uid', u); }
-    return u;
-  } catch (e) { return 'u_' + Math.random().toString(36).slice(2, 12); }
-}
-
 // Realtime is an invalidation signal. Read matching public and private revisions
 // together, with polling as a fallback after reload or a dropped connection.
-function useOnlineSession(code){
+function useSupabaseRoom(code,readSnapshot,actionRpc){
   const [current,setCurrent]=useState(undefined),[error,setError]=useState(null),[wErr,setWErr]=useState(null);
   const live=useRef(null),refreshRoom=useRef(null),writing=useRef(false),queuedLobbyAction=useRef(null);
   useEffect(()=>{
@@ -1011,10 +999,10 @@ function useOnlineSession(code){
     };
     const read=async()=>{
       try{
-        const next=await dgDraftRead(code,await dgUser());
+        const next=await readSnapshot(code,await dgUser());
         save(next);
         if(next&&!closed&&!channel){
-          channel=dgClient.channel('draft-'+next.id+'-'+Math.random().toString(36).slice(2))
+          channel=dgClient.channel('room-'+next.id+'-'+Math.random().toString(36).slice(2))
             .on('postgres_changes',{event:'UPDATE',schema:'public',table:'game_state',filter:'room_id=eq.'+next.id},refresh)
             .subscribe(status=>{if(status==='SUBSCRIBED') refresh();});
         }
@@ -1044,7 +1032,7 @@ function useOnlineSession(code){
       clearInterval(timer);
       if(channel) dgClient.removeChannel(channel);
     };
-  },[code]);
+  },[code,readSnapshot]);
 
   const dispatch=async payload=>{
     const prev=live.current;
@@ -1057,7 +1045,7 @@ function useOnlineSession(code){
     }
     const read=refreshRoom.current;
     const action=crypto.randomUUID();
-    const send=revision=>dgRpc('deadgames_draft_action',{
+    const send=revision=>dgRpc(actionRpc,{
       p_room:prev.id,p_action:action,p_revision:revision,p_payload:payload
     });
     writing.current=true;
@@ -1068,25 +1056,37 @@ function useOnlineSession(code){
         if(e.message!=='STALE_REVISION') throw e;
         const next=await read();
         if(!next||next.id!==prev.id) throw e;
-        // Either player may finish the hero reveal.
-        if(payload.t!=='begin'||next.snapshot.meta.status!=='playing') await send(next.revision);
+        if(actionRpc==='deadgames_draft_action'){
+          // Either player may finish the hero reveal.
+          if(payload.t!=='begin'||next.snapshot.meta.status!=='playing') await send(next.revision);
+        }else{
+          const before=prev.snapshot,after=next.snapshot;
+          const sameTurn=before.match===after.match&&before.phase===after.phase&&before.round===after.round;
+          if(sameTurn&&['hero','vote','answer'].includes(payload.t)) await send(next.revision);
+          else if(payload.t!=='timeout') throw e;
+        }
       }
     }catch(e){
-      if(refreshRoom.current===read) setWErr(dgError(e));
+      if(refreshRoom.current===read&&payload.t!=='timeout') setWErr(dgError(e));
     }finally{
       if(refreshRoom.current===read) await read();
       writing.current=false;
       const next=queuedLobbyAction.current;
       queuedLobbyAction.current=null;
-      if(next&&refreshRoom.current===read&&live.current?.snapshot.meta.status==='lobby') dispatch(next);
+      if(next&&refreshRoom.current===read&&live.current?.snapshot.meta?.status==='lobby') dispatch(next);
     }
   };
+  return {current,error,wErr,dispatch,clearErr:()=>setWErr(null)};
+}
+
+function useOnlineSession(code){
+  const {current,error,wErr,dispatch,clearErr}=useSupabaseRoom(code,dgDraftRead,'deadgames_draft_action');
   const {meta,seats={},moves={A:{},B:{}},hero,board}=current?.snapshot||{};
   const mySeat=current?.me;
   return {
     kind:'online',meta,seats,hero,board,moves,mySeat,
     names:{A:seats.A?.name||'Игрок А',B:seats.B?.name||'Игрок Б'},
-    settings:meta,viewerSeats:mySeat?[mySeat]:[],loaded:current!==undefined,error,wErr,clearErr:()=>setWErr(null),
+    settings:meta,viewerSeats:mySeat?[mySeat]:[],loaded:current!==undefined,error,wErr,clearErr,
     hide:(_seat,round,_tier,ids)=>dispatch({t:'hide',round,ids}),
     pick:(_seat,round,idx)=>dispatch({t:'pick',round,idx}),
     ready:(_seat,round)=>dispatch({t:'ready',round}),
@@ -1771,8 +1771,6 @@ function SettingsModal({prefs, setPrefs, onClose}){
 /* ======================= ХАБ ======================= */
 const gameFromHash = h => /^#draft(-|$)/.test(h) ? 'draft' : /^#builds(-|$)/.test(h) ? 'builds' : (/^#auction(-|$)/.test(h) ? 'auction' : (/^#guess(-|$)/.test(h) ? 'guess' : (/^#budget(-|$)/.test(h) ? 'budget' : (/^#cards(-|$)/.test(h) ? 'cards' : (/^#roulette(-|$)/.test(h) ? 'roulette' : null)))));
 const hashRoomD = () => { const m = /^#draft-([A-Za-z0-9]{4,8})$/.exec(location.hash); return m ? m[1].toUpperCase() : ''; };
-const hashRoomG = () => { const m = /^#guess-([A-Za-z0-9]{4,8})$/.exec(location.hash); return m ? m[1].toUpperCase() : ''; };
-const hashRoom = () => { const m = /^#auction-([A-Za-z0-9]{4,8})$/.exec(location.hash); return m ? m[1].toUpperCase() : ''; };
 const GAME_NAME = {draft:'Слепой драфт', auction:'Чёрный аукцион', guess:'Угадай предмет', budget:'Бюджетный билд', cards:'Челлендж-карточки', roulette:'Рулетка героев', builds:'Сборки героев'};
 const FAQ = [
   ['Что это за сайт?', 'Набор мини-режимов, в которые можно сыграть с другом перед или вместо обычного матча в Deadlock. Сайт только помогает выбрать предметы, сам бой идёт в игре. Регистрироваться и что-то скачивать не нужно: придумай ник и играй, прямо в браузере, на компьютере и на телефоне.'],
@@ -2237,7 +2235,7 @@ function auPlan(st){
   });
   return {waitVote, method, coin, pend, resolved, cur};
 }
-// Одна функция правил: работает и на одном экране, и в онлайне (транзакция Firebase).
+// Правила аукциона на одном экране.
 function auReduce(st, a){
   if (!st) return st;
   const s = {...st, money:{...st.money}, won:{A:[...((st.won && st.won.A) || [])], B:[...((st.won && st.won.B) || [])]}, log:[...(st.log || [])]};
@@ -2309,7 +2307,7 @@ function AuRepl({rep, names}){
     <div className="flex flex-wrap gap-3">${rep.map((x, i) => html`<div key=${i} className="panel p-2 flex items-center gap-2"><${Card} item=${BY_ID[x.victim]} size="s" state="banned"/><span style=${{fontSize:'20px'}}>→</span>${x.replacement ? html`<${Card} item=${BY_ID[x.replacement]} size="s" state="sel"/>` : html`<span className="muted">замены нет</span>`}<div style=${{fontSize:'12px',maxWidth:'150px'}}><b>${names[x.owner]}</b><div className="muted">${voteName(x.method)}</div></div></div>`)}</div></div>`;
 }
 function AuDispute({st, names, controls, dispatch}){
-  const {nameLang} = useContext(PrefCtx), dp = st.dp, pl = auPlan(st);
+  const {nameLang} = useContext(PrefCtx), dp = st.dp, pl = st.plan || auPlan(st);
   if (!dp || !pl) return null;
   const nm = id => BY_ID[id].name[nameLang], votes = dp.votes || {}, both = votes.A && votes.B;
   const reason = v => v.isPick ? (v.limit ? 'у игрока уже 4 активных предмета' : 'купленный предмет входит в уже имеющийся или делит с ним компонент') : 'поглощён улучшением «' + nm(dp.item) + '»';
@@ -2350,7 +2348,12 @@ function AuctionBoard({st, controls, dispatch: dispatch0, onExit}){
   const [now, setNow] = useState(Date.now()), fired = useRef(0), pl = useRef(log.length), pb = useRef(bid.amount + ':' + bid.by);
   useEffect(() => { if (st.phase !== 'bid' || !st.deadline) return; const t = setInterval(() => setNow(Date.now()), 250); return () => clearInterval(t); }, [st.phase, st.deadline]);
   const remain = (st.phase === 'bid' && st.deadline) ? Math.max(0, Math.ceil((st.deadline - now) / 1000)) : null;
-  useEffect(() => { if (st.phase === 'bid' && st.deadline && now >= st.deadline && fired.current !== st.deadline){ fired.current = st.deadline; dispatch0({t:'timeout', now:Date.now()}); } }, [now]);
+  useEffect(() => {
+    if(st.phase==='bid' && st.deadline && now>=st.deadline && now-fired.current>=1000){
+      fired.current=now;
+      dispatch0({t:'timeout',now});
+    }
+  },[now,st.phase,st.deadline]);
   useEffect(() => { if (log.length > pl.current) Sfx.play('gavel'); pl.current = log.length; }, [log.length]);
   useEffect(() => { const k = bid.amount + ':' + bid.by; if (bid.amount > 0 && k !== pb.current) Sfx.play('bid'); pb.current = k; }, [bid.amount, bid.by]);
   const can = seat => controls.includes(seat);
@@ -2407,94 +2410,20 @@ function AuctionBoard({st, controls, dispatch: dispatch0, onExit}){
 }
 const auInitH = withHeroInit(auInit), auReduceH = reduceH(auReduce), AuctionBoardH = withHero(AuctionBoard);
 function Auction(){
-  const [cfg, setCfg] = useState({budget:100, rounds:6, timer:30, hm:'same'});
-  const rcfg = () => cfg;
-  const [nick, setNick] = useState(() => store.get('bd_nick', ''));
-  const [code, setCode] = useState(() => !fbDb || hashRoom() ? null : store.get('bd_aroom', null));
-  const [join, setJoin] = useState(hashRoom);
-  const [mode, setMode] = useState(null);       // null | 'local'
-  const [local, setLocal] = useState(null);
-  const [err, setErr] = useState(null), [busy, setBusy] = useState(false);
-  const uid = useMemo(getUid, []);
-  const [online, setOnline] = useState(undefined);
-  useEffect(() => {
-    if (!code || !fbDb) return;
-    const r = fbDb.ref('auctions/' + code + '/state');
-    const h = r.on('value', x => setOnline(x.val()), e => { setErr((e && e.message) || 'Нет связи с базой'); setOnline(null); });
-    return () => r.off('value', h);
-  }, [code]);
-  const nm = n => n.trim() || 'Игрок';
-  const dispatchOnline = a => fbDb.ref('auctions/' + code + '/state').transaction(cur => (cur ? auReduceH(cur, a) : cur)).catch(e => setErr(e.message));
-  const create = async () => {
-    setBusy(true); setErr(null);
-    try {
-      for (let i = 0; i < 6; i++){
-        const c = genCode();
-        const res = await fbDb.ref('auctions/' + c + '/state').transaction(cur => (cur === null ? auInitH(rcfg(), {A:{uid, name:nm(nick)}}) : undefined));
-        if (res.committed){ store.set('bd_aroom', c); setCode(c); setBusy(false); return; }
-      }
-      throw new Error('Не удалось создать комнату, попробуй ещё раз');
-    } catch (e){ setErr(e.message); }
-    setBusy(false);
-  };
-  const joinRoom = async () => {
-    setBusy(true); setErr(null);
-    try {
-      const c = join.trim().toUpperCase(); if (c.length < 4) throw new Error('Введи код комнаты');
-      const pre = (await fbDb.ref('auctions/' + c + '/state/ver').once('value')).val();
-      if (pre && CAT_VER && pre !== CAT_VER) throw new Error('У вас разные версии каталога предметов (у хоста ' + pre + ', у тебя ' + CAT_VER + '). Обнови страницу (Ctrl+F5) и попробуй ещё раз.');
-      const res = await fbDb.ref('auctions/' + c + '/state').transaction(cur => {
-        if (cur === null) return null;
-        if ((cur.seats.A && cur.seats.A.uid === uid) || (cur.seats.B && cur.seats.B.uid === uid)) return cur;
-        if (cur.seats.B) return undefined;
-        return {...cur, seats:{...cur.seats, B:{uid, name:nm(nick)}}, phase:'nominate'};
-      });
-      if (!res.committed || !res.snapshot.exists()) throw new Error('Комната не найдена или уже заполнена');
-      store.set('bd_aroom', c); setCode(c);
-    } catch (e){ setErr(e.message); }
-    setBusy(false);
-  };
-  const leave = () => { store.set('bd_aroom', null); setCode(null); setOnline(undefined); setLocal(null); setMode(null); };
-  if (mode === 'local' && local) return html`<${AuctionBoardH} st=${local} controls=${['A', 'B']} dispatch=${a => setLocal(x => auReduceH(x, a))} onExit=${leave}/>`;
-  if (code){
-    if (online === undefined) return html`<div className="panel p-6 text-center"><div className="spin"></div><p className="muted mt-3">Подключаемся к комнате…</p></div>`;
-    if (online === null) return html`<div className="panel p-6 text-center"><p>Комната не найдена.</p>${err ? html`<pre className="err">${err}</pre>` : null}<button className="btn mt-3" onClick=${leave}>Назад</button></div>`;
-    const my = online.seats.A && online.seats.A.uid === uid ? 'A' : (online.seats.B && online.seats.B.uid === uid ? 'B' : null);
-    return html`<div className="flex flex-col gap-4">
-      <div className="panel p-3 flex flex-wrap items-center justify-between gap-2"><span>Комната <b className="disp" style=${{color:'var(--gold2)',letterSpacing:'.2em'}}>${code}</b>${online.phase === 'lobby' ? html` · отправь этот код другу` : ''}</span><${CopyBtn} text=${code}>Копировать код<//><${CopyBtn} text=${location.origin + location.pathname + '#auction-' + code}>Копировать ссылку-приглашение<//><button className="btn sm danger" onClick=${leave}>Выйти</button></div>
-      ${err ? html`<pre className="err">${err}</pre>` : null}
-      <${AuctionBoardH} st=${online} controls=${my ? [my] : []} dispatch=${dispatchOnline} onExit=${leave}/>
-    </div>`;
-  }
-  return html`<div className="flex flex-col gap-5">
-    <div className="hero text-center"><h2 className="hero-t" style=${{fontSize:'clamp(30px,6vw,52px)'}}>Чёрный аукцион</h2>
-      <p className="muted" style=${{maxWidth:'60ch',margin:'0 auto'}}>Игрок А выставляет предмет, Б делает первую ставку, потом вы перебиваете друг друга. Кто спасовал, тот остаётся без предмета. Потом выставляет Б.</p></div>
-    <div className="grid gap-4 md:grid-cols-2">
-      <div className="panel p-5 flex flex-col gap-4">
-        <div className="panel-h">Настройки торгов</div>
+  const settings=({cfg,setCfg})=>html`<${Fragment}>
         <div><div className="flex justify-between"><span>Бюджет у каждого</span><b className="disp num">${'$' + cfg.budget}</b></div><input type="range" min="20" max="500" step="10" value=${cfg.budget} onChange=${e => setCfg({...cfg, budget:Number(e.target.value)})}/></div>
         <div><div className="flex justify-between"><span>Предметов в торгах</span><b className="disp num">${cfg.rounds}</b></div><input type="range" min="2" max="12" step="2" value=${cfg.rounds} onChange=${e => setCfg({...cfg, rounds:Number(e.target.value)})}/></div>
         <div><div className="flex justify-between items-center"><span>Время на ставку</span><${Seg} value=${cfg.timer} options=${[{v:0, l:'Выкл'}, {v:15, l:'15 с'}, {v:30, l:'30 с'}, {v:60, l:'60 с'}]} onChange=${v => setCfg({...cfg, timer:v})}/></div></div>
         <${HeroSetup} cfg=${cfg} setCfg=${setCfg}/>
-        <button className="btn gold" onClick=${() => { setLocal(auInitH(rcfg(), {A:{name:'Игрок А'}, B:{name:'Игрок Б'}})); setMode('local'); }}>Играть на одном экране</button>
-      </div>
-      <div className="panel p-5 flex flex-col gap-3">
-        <div className="panel-h">Онлайн с другом</div>${!fbDb ? html`<p className="muted">Онлайн-режим пока переносится на Supabase.</p>` : null}
-        ${hashRoom() ? html`<div className="chip gold" style=${{whiteSpace:'normal'}}>Тебя пригласили в комнату ${hashRoom()}. Введи ник и нажми «Войти».</div>` : null}
-        <input className="fld" placeholder="Твой ник" maxLength="20" value=${nick} onChange=${e => { setNick(e.target.value); store.set('bd_nick', e.target.value); }}/>
-        <button className="btn gold" disabled=${busy || !fbDb} onClick=${create}>Создать комнату</button>
-        <div className="flex gap-2"><input className="fld" placeholder="Код комнаты" maxLength="6" value=${join} onChange=${e => setJoin(e.target.value)}/><button className="btn" disabled=${busy || !fbDb} onClick=${joinRoom}>Войти</button></div>
-        ${err ? html`<pre className="err">${err}</pre>` : null}
-      </div>
-    </div>
-  </div>`;
+  <//>`;
+  return html`<${RoomShell} cfg0=${{budget:100,rounds:6,timer:30,hm:'same'}} path="auctions" hash="auction"
+    title="Чёрный аукцион" settingsTitle="Настройки торгов" desc="Игрок А выставляет предмет, Б делает первую ставку, потом вы перебиваете друг друга. Кто спасовал, тот остаётся без предмета. Потом выставляет Б."
+    settings=${settings} init=${auInitH} reduce=${auReduceH} Board=${AuctionBoardH}/>`;
 }
 /* ======================= УГАДАЙ ПРЕДМЕТ ======================= */
-// Состояние комнаты (Firebase: guess/{CODE}/state): {cfg:{rounds,kind}, ver, seed, solo, seats:{A,B}, phase:'lobby'|'play'|'reveal'|'done', round, qs, ans, wrong, score}.
-// Вопросы создаёт хост при старте (qs лежит в комнате, у обоих игроков они одинаковые). Правила в одной чистой функции guReduce.
+// В одиночной игре вопросы и правила работают локально.
 // Режимы вопросов: 'pixel' (запикселенная иконка, каждая ошибка делает её чётче; гонка: первый верный ответ забирает 3/2/1 очко),
 // 'stats' (угадать предмет по характеристикам), 'fake' (показан предмет, нужно выбрать набор характеристик без подделок; верный +1, первый верный +1).
-const GU_PATH = 'guess';
 const GU_KINDS = ['pixel', 'stats', 'fake'];
 function guRng(seed){ let a = hash32(seed); return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const guStats = it => it.innate || it.stats || [];
@@ -2586,10 +2515,11 @@ function GuessBoard({st, controls, dispatch, onExit}){
   const {nameLang, descLang} = useContext(PrefCtx);
   const ru = descLang === 'ru', me = controls[0], ans = st.ans || {}, sc = st.score || {A:0, B:0}, wrong = st.wrong || [];
   const nm = x => (st.seats[x] && st.seats[x].name) || 'Игрок';
-  const q = st.qs[st.round - 1], it = q ? BY_ID[q.id] : null, reveal = st.phase === 'reveal', corr = q ? (q.right || q.id) : '';
+  const q=st.question || st.qs?.[st.round-1], it=q?.id?BY_ID[q.id]:null;
+  const reveal=st.phase==='reveal', corr=reveal?(q?.right||q?.id):null, total=st.total??st.qs?.length;
   const seatsL = st.solo ? ['A'] : ['A', 'B'];
   const scoreBar = html`<div className="panel p-3 flex flex-wrap items-center justify-between gap-3">
-    <span className="muted disp" style=${{fontSize:'13px'}}>${st.phase === 'done' ? 'Игра окончена' : 'Вопрос ' + st.round + ' из ' + st.qs.length}</span>
+    <span className="muted disp" style=${{fontSize:'13px'}}>${st.phase === 'done' ? 'Игра окончена' : 'Вопрос ' + st.round + ' из ' + total}</span>
     <div className="flex flex-wrap gap-3">${seatsL.map(x => html`<span key=${x} className="chip" style=${me === x ? {borderColor:'var(--gold2)',color:'var(--gold2)'} : null}>${nm(x)}: <b className="num">${sc[x]}</b></span>`)}</div>
   </div>`;
   if (st.phase === 'lobby') return html`<div className="panel p-6 text-center flex flex-col gap-3"><div className="spin" style=${{margin:'0 auto'}}></div><p>Ждём второго игрока. Отправь ему код комнаты или ссылку.</p><div><button className="btn" onClick=${onExit}>Выйти</button></div></div>`;
@@ -2599,19 +2529,21 @@ function GuessBoard({st, controls, dispatch, onExit}){
       <p className="muted">${st.solo ? 'Твой результат: ' + sc.A + ' очк.' : nm('A') + ': ' + sc.A + ' · ' + nm('B') + ': ' + sc.B}</p>
       <div className="flex flex-wrap justify-center gap-2">${controls.length ? html`<button className="btn gold" onClick=${() => dispatch({t:'rematch'})}>Ещё раз</button>` : null}<button className="btn" onClick=${onExit}>Выйти</button></div></div></div>`;
   }
-  if (!it) return html`<div className="panel p-6 text-center">Не удалось подобрать вопросы. Обнови страницу.<div className="mt-3"><button className="btn" onClick=${onExit}>Выйти</button></div></div>`;
-  const mine = ans[me], stat = guStats(it);
+  if (!q) return html`<div className="panel p-6 text-center">Не удалось подобрать вопросы. Обнови страницу.<div className="mt-3"><button className="btn" onClick=${onExit}>Выйти</button></div></div>`;
+  const mine=ans[me], stat=q.stats||(it?guStats(it):[]);
   const vOf = x => (typeof x.v === 'string' ? fmtV(x.v, ru) : (x.v[descLang] || x.v.en));
   const lines = list => (Array.isArray(list) ? list : Object.values(list || {})).map((v, k) => { const s0 = guStats(it)[v.i] || {l:{en:'', ru:''}}; return html`<div className="stat-line" key=${k}><b>${v[descLang] || v.en}</b><span>${s0.l[descLang] || s0.l.en}</span></div>`; });
   const pts = Math.max(1, 3 - wrong.length);
   const caption = q.kind === 'pixel' ? 'Что это за предмет? Картинка станет чётче после каждой ошибки. Верный ответ сейчас даёт ' + pts + ' очк.' : (q.kind === 'stats' ? 'Что это за предмет? Угадай по характеристикам.' : 'Какой набор характеристик у этого предмета настоящий? В остальных есть подделки.');
-  const clue = q.kind === 'pixel' ? html`<${PixelImg} item=${it} level=${wrong.length} full=${reveal}/>`
+  const clue = q.kind === 'pixel' ? (q.pixels
+      ? html`<img src=${'data:image/png;base64,'+q.pixels} alt="Пиксельная подсказка" width="170" height="170" style=${{imageRendering:'pixelated'}}/>`
+      : html`<${PixelImg} item=${it} level=${wrong.length} full=${reveal}/>`)
     : q.kind === 'stats' ? html`<div className="flex flex-col" style=${{maxWidth:'420px',margin:'0 auto',textAlign:'left'}}>${stat.map((x, i) => html`<div className="stat-line" key=${i}><b>${vOf(x)}</b><span>${x.l[descLang] || x.l.en}</span></div>`)}</div>`
     : html`<div className="flex flex-col items-center gap-2"><${ItemIcon} item=${it} size=${90}/><div className="panel-h" style=${{fontSize:'22px'}}>${it.name[nameLang]}</div></div>`;
   return html`<div className="flex flex-col gap-4">${scoreBar}
     <div className="panel p-5 text-center flex flex-col gap-3 items-center">
       <div className="muted" style=${{fontSize:'13px',maxWidth:'60ch'}}>${caption}</div>
-      ${q.kind === 'stats' ? html`<div className="flex flex-wrap justify-center gap-2"><span className="chip">${SLOT_LABEL[it.slot] || 'Предмет'}</span><span className="chip">Тир ${it.tier}</span></div>` : null}
+      ${q.kind === 'stats' ? html`<div className="flex flex-wrap justify-center gap-2"><span className="chip">${SLOT_LABEL[q.slot||it?.slot] || 'Предмет'}</span><span className="chip">Тир ${q.tier||it?.tier}</span></div>` : null}
       ${clue}
       ${reveal && q.kind !== 'fake' ? html`<div className="panel-h" style=${{fontSize:'20px'}}>${it.name[nameLang]}</div>` : null}
     </div>
@@ -2624,84 +2556,103 @@ function GuessBoard({st, controls, dispatch, onExit}){
     ${mine && !reveal && q.kind !== 'pixel' && !st.solo ? html`<div className="muted text-center">Ответ принят. Ждём соперника…</div>` : null}
     ${reveal ? html`<div className="panel p-4 flex flex-wrap items-center justify-between gap-3">
       <div className="flex flex-wrap gap-3">${seatsL.map(x => { const r = ans[x] && ans[x].id === corr; const first = r && !st.solo && ans[x].n === Math.min(...seatsL.filter(y => ans[y] && ans[y].id === corr).map(y => ans[y].n)); return html`<span key=${x} className=${cx('chip', r && 'ok')}>${nm(x)}: ${r ? 'верно' : 'мимо'}${r && q.kind === 'pixel' ? ' · +' + pts : (first ? ' · первым +1' : '')}</span>`; })}</div>
-      ${controls.length ? html`<button className="btn gold" onClick=${() => dispatch({t:'next', seat:me, round:st.round})}>${st.round >= st.qs.length ? 'Итоги' : 'Дальше'}</button>` : null}
+      ${controls.length ? html`<button className="btn gold" onClick=${() => dispatch({t:'next', seat:me, round:st.round})}>${st.round >= total ? 'Итоги' : 'Дальше'}</button>` : null}
     </div>` : null}
     <div><button className="btn sm" onClick=${onExit}>Выйти</button></div>
   </div>`;
 }
-/* ======================= ОБЩАЯ ОБЁРТКА КОМНАТ + «БЮДЖЕТНЫЙ БИЛД» + «ЧЕЛЛЕНДЖ-КАРТОЧКИ» ======================= */
-// RoomShell: лобби, создание комнаты и вход по коду/ссылке (#хэш-КОД), подписка на guess-подобный узел Firebase {path}/{КОД}/state.
-// Игре нужны: init(cfg, seats), reduce(state, action) (чистая функция), start (фаза после входа второго игрока), Board.
-function RoomShell({cfg0, path, hash, skey, title, desc, settings, init, reduce, start, Board, local}){
-  const rm = () => { const m = new RegExp('^#' + hash + '-([A-Za-z0-9]{4,8})$').exec(location.hash); return m ? m[1].toUpperCase() : ''; };
-  const [cfg, setCfg] = useState(cfg0);
-  const [nick, setNick] = useState(() => store.get('bd_nick', ''));
-  const [code, setCode] = useState(() => !fbDb || rm() ? null : store.get(skey, null));
-  const [join, setJoin] = useState(rm);
-  const [lc, setLc] = useState(null), [err, setErr] = useState(null), [busy, setBusy] = useState(false);
-  const uid = useMemo(getUid, []), [online, setOnline] = useState(undefined);
-  useEffect(() => {
-    if (!code || !fbDb) return;
-    const r = fbDb.ref(path + '/' + code + '/state');
-    const h = r.on('value', x => setOnline(x.val()), e => { setErr((e && e.message) || 'Нет связи с базой'); setOnline(null); });
-    return () => r.off('value', h);
-  }, [code]);
-  const nm = n => n.trim() || 'Игрок';
-  const ref = c => fbDb.ref(path + '/' + c + '/state');
-  const create = async () => {
-    setBusy(true); setErr(null);
-    try {
-      for (let i = 0; i < 6; i++){
-        const c = genCode(), res = await ref(c).transaction(cur => (cur === null ? init(cfg, {A:{uid, name:nm(nick)}}) : undefined));
-        if (res.committed){ store.set(skey, c); setCode(c); setBusy(false); return; }
-      }
-      throw new Error('Не удалось создать комнату, попробуй ещё раз');
-    } catch (e){ setErr(e.message); }
-    setBusy(false);
+/* ---------- окна создания и восстановления онлайн-комнат ---------- */
+function OnlineSideRoom({path,hash,code,Board,onExit}){
+  const read=useCallback((c,u)=>dgSideRead(path,c,u),[path]);
+  const {current,error,wErr,dispatch,clearErr}=useSupabaseRoom(code,read,'deadgames_side_action');
+  if(current===undefined) return html`<div className="panel p-6 text-center"><div className="spin"></div>
+    <p className="muted mt-3">Подключаемся к комнате…</p>
+    ${error?html`<p role="status">${error}. Повторяем подключение…</p>`:null}
+    <button className="btn mt-3" onClick=${onExit}>Назад</button></div>`;
+  if(!current) return html`<div className="panel p-6 text-center">Комната недоступна.
+    <button className="btn mt-3" onClick=${onExit}>Назад</button></div>`;
+  const link=location.origin+location.pathname+'#'+hash+'-'+code;
+  return html`<div className="flex flex-col gap-4">
+    <div className="panel p-3 flex flex-wrap items-center justify-between gap-2">
+      <span>Комната <b className="disp" style=${{color:'var(--gold2)',letterSpacing:'.2em'}}>${code}</b></span>
+      <span className="flex flex-wrap gap-2"><${CopyBtn} text=${code}>Копировать код<//>
+        <${CopyBtn} text=${link}>Копировать ссылку<//><button className="btn sm danger" onClick=${onExit}>Выйти</button></span>
+    </div>
+    ${error?html`<p className="muted" role="status">Связь потеряна. Повторяем подключение…</p>`:null}
+    ${wErr?html`<div className="err" role="alert">${wErr} <button className="btn sm" onClick=${clearErr}>Скрыть</button></div>`:null}
+    <${Board} st=${current.snapshot} controls=${[current.me]} dispatch=${a=>dispatch({...a,match:current.snapshot.match})} onExit=${onExit}/>
+  </div>`;
+}
+
+function RoomShell({cfg0,path,hash,title,desc,settings,settingsTitle='Настройки',init,reduce,Board,solo=false}){
+  const storageKey='bd_sb_'+hash;
+  const invite=()=>new RegExp('^#'+hash+'-([A-Za-z0-9]{4,12})$').exec(location.hash)?.[1]?.toUpperCase()||'';
+  const [cfg,setCfg]=useState(cfg0),[nick,setNick]=useState(()=>store.get('bd_nick',''));
+  const [join,setJoin]=useState(invite),[invited,setInvited]=useState(invite);
+  const [code,setCode]=useState(()=>{
+    const saved=store.get(storageKey,null);
+    return !invite()||invite()===saved?saved:null;
+  });
+  const [local,setLocal]=useState(null),[err,setErr]=useState(null),[busy,setBusy]=useState(false);
+  const entering=useRef(false);
+  useEffect(()=>{
+    const update=()=>{
+      const next=invite();
+      setInvited(next);
+      if(next) setJoin(next);
+    };
+    window.addEventListener('hashchange',update);
+    return()=>window.removeEventListener('hashchange',update);
+  },[hash]);
+  const go=async create=>{
+    if(entering.current) return;
+    const inCode=join.trim().toUpperCase();
+    if(!create && !/^[A-Z0-9]{4,12}$/.test(inCode)){
+      setErr('Введи код комнаты');
+      return;
+    }
+    entering.current=true;
+    setBusy(true);
+    setErr(null);
+    try{
+      const next=await dgEnter('side',create?null:inCode,nick.trim()||'Игрок',cfg,path);
+      store.set(storageKey,next);
+      setCode(next);
+      setInvited(next);
+      history.replaceState(null,'','#'+hash+'-'+next);
+    }catch(e){setErr(dgError(e));}
+    finally{entering.current=false;setBusy(false);}
   };
-  const joinRoom = async () => {
-    setBusy(true); setErr(null);
-    try {
-      const c = join.trim().toUpperCase(); if (c.length < 4) throw new Error('Введи код комнаты');
-      const pre = (await ref(c).child('ver').once('value')).val();
-      if (pre && CAT_VER && pre !== CAT_VER) throw new Error('У вас разные версии каталога предметов. Обнови страницу (Ctrl+F5) и попробуй ещё раз.');
-      const res = await ref(c).transaction(cur => {
-        if (cur === null) return null;          // кэша ещё нет: не прерываем, SDK повторит с настоящими данными
-        const sa = cur.seats || {};
-        if ((sa.A && sa.A.uid === uid) || (sa.B && sa.B.uid === uid)) return cur;
-        if (sa.B) return undefined;
-        return {...cur, seats:{...sa, B:{uid, name:nm(nick)}}, phase:start};
-      });
-      if (!res.committed || !res.snapshot.exists()) throw new Error('Комната не найдена или уже заполнена');
-      store.set(skey, c); setCode(c);
-    } catch (e){ setErr(e.message); }
-    setBusy(false);
+  const leave=()=>{
+    if(local){setLocal(null);return;}
+    store.set(storageKey,null);
+    setCode(null);
+    setJoin('');
+    setInvited('');
+    setErr(null);
+    history.replaceState(null,'','#'+hash);
   };
-  const leave = () => { store.set(skey, null); setCode(null); setOnline(undefined); setLc(null); };
-  if (lc) return html`<${Board} st=${lc} controls=${['A', 'B']} dispatch=${a => setLc(x => reduce(x, {...a, now:Date.now()}))} onExit=${leave}/>`;
-  if (code){
-    if (online === undefined) return html`<div className="panel p-6 text-center"><div className="spin"></div><p className="muted mt-3">Подключаемся к комнате…</p></div>`;
-    if (online === null) return html`<div className="panel p-6 text-center"><p>Комната не найдена.</p>${err ? html`<pre className="err">${err}</pre>` : null}<button className="btn mt-3" onClick=${leave}>Назад</button></div>`;
-    const sa = online.seats || {}, my = sa.A && sa.A.uid === uid ? 'A' : (sa.B && sa.B.uid === uid ? 'B' : null);
-    const link = location.origin + location.pathname + '#' + hash + '-' + code;
-    const dispatch = a => ref(code).transaction(cur => (cur ? reduce(cur, {...a, seat:my, now:Date.now()}) : cur)).catch(e => setErr(e.message));
-    return html`<div className="flex flex-col gap-4">
-      <div className="panel p-3 flex flex-wrap items-center justify-between gap-2"><span>Комната <b className="disp" style=${{color:'var(--gold2)',letterSpacing:'.2em'}}>${code}</b></span><span className="flex gap-2"><${CopyBtn} text=${code}>Копировать код<//><${CopyBtn} text=${link}>Копировать ссылку<//></span></div>
-      ${err ? html`<pre className="err">${err}</pre>` : null}
-      <${Board} st=${online} controls=${my ? [my] : []} dispatch=${dispatch} onExit=${leave}/>
-    </div>`;
+  const startLocal=()=>setLocal(solo?init(cfg,{A:{name:nick.trim()||'Игрок'}},true)
+    :init(cfg,{A:{name:'Игрок А'},B:{name:'Игрок Б'}}));
+  if(local) return html`<${Board} st=${local} controls=${solo?['A']:['A','B']} dispatch=${a=>setLocal(st=>reduce(st,{...a,now:Date.now()}))} onExit=${leave}/>`;
+  if(code && (!invited||invited===code) && dgClient){
+    return html`<${OnlineSideRoom} key=${code} path=${path} hash=${hash} code=${code} Board=${Board} onExit=${leave}/>`;
   }
   return html`<div className="flex flex-col gap-5">
-    <div className="hero text-center"><h2 className="hero-t" style=${{fontSize:'clamp(30px,6vw,52px)'}}>${title}</h2><p className="muted" style=${{maxWidth:'60ch',margin:'0 auto'}}>${desc}</p></div>
+    <div className="hero text-center"><h2 className="hero-t" style=${{fontSize:'clamp(30px,6vw,52px)'}}>${title}</h2>
+      <p className="muted" style=${{maxWidth:'60ch',margin:'0 auto'}}>${desc}</p></div>
     <div className="grid gap-4 md:grid-cols-2">
-      <div className="panel p-5 flex flex-col gap-4"><div className="panel-h">Настройки</div>${settings({cfg, setCfg})}
-        ${local ? html`<button className="btn gold" onClick=${() => setLc(init(cfg, {A:{name:'Игрок А'}, B:{name:'Игрок Б'}}))}>Играть на одном экране</button>` : null}</div>
-      <div className="panel p-5 flex flex-col gap-3"><div className="panel-h">Онлайн с другом</div>${!fbDb ? html`<p className="muted">Онлайн-режим пока переносится на Supabase.</p>` : null}
-        ${rm() ? html`<div className="chip gold" style=${{whiteSpace:'normal'}}>Тебя пригласили в комнату ${rm()}. Введи ник и нажми «Войти».</div>` : null}
-        <input className="fld" placeholder="Твой ник" maxLength="20" value=${nick} onChange=${e => { setNick(e.target.value); store.set('bd_nick', e.target.value); }}/>
-        <button className="btn gold" disabled=${busy || !fbDb} onClick=${create}>Создать комнату</button>
-        <div className="flex gap-2"><input className="fld" placeholder="Код комнаты" maxLength="6" value=${join} onChange=${e => setJoin(e.target.value)}/><button className="btn" disabled=${busy || !fbDb} onClick=${joinRoom}>Войти</button></div>
-        ${err ? html`<pre className="err">${err}</pre>` : null}</div>
+      <div className="panel p-5 flex flex-col gap-4"><div className="panel-h">${settingsTitle}</div>${settings({cfg,setCfg})}
+        <button className="btn gold" onClick=${startLocal}>${solo?'Играть одному':'Играть на одном экране'}</button></div>
+      <div className="panel p-5 flex flex-col gap-3"><div className="panel-h">Онлайн с другом</div>
+        ${!dgClient?html`<p className="muted">Нет связи с Supabase. Обнови страницу.</p>`:null}
+        ${invited?html`<div className="chip gold" style=${{whiteSpace:'normal'}}>Тебя пригласили в комнату ${invited}. Введи ник и нажми «Войти».</div>`:null}
+        <input className="fld" placeholder="Твой ник" maxLength="20" value=${nick} onChange=${e=>{setNick(e.target.value);store.set('bd_nick',e.target.value);}}/>
+        <button className="btn gold" disabled=${busy||!dgClient} onClick=${()=>go(true)}>Создать комнату</button>
+        <div className="flex gap-2"><input className="fld" placeholder="Код комнаты" maxLength="12" value=${join} onChange=${e=>setJoin(e.target.value)}/>
+          <button className="btn" disabled=${busy||!dgClient} onClick=${()=>go(false)}>Войти</button></div>
+        ${err?html`<div className="err" role="alert">${err}</div>`:null}
+      </div>
     </div>
   </div>`;
 }
@@ -2939,87 +2890,16 @@ function CardsBoard({st, controls, dispatch, onExit}){
 const caInitH = withHeroInit(caInit), caReduceH = reduceH(caReduce), CardsBoardH = withHero(CardsBoard);
 function Cards(){
   const settings = ({cfg, setCfg}) => html`<${Fragment}><div><div className="flex justify-between"><span>Условий каждому</span><b className="disp num">${cfg.cards}</b></div><input type="range" min="1" max="5" step="1" value=${cfg.cards} onChange=${e => setCfg({...cfg, cards:Number(e.target.value)})}/></div><${HeroSetup} cfg=${cfg} setCfg=${setCfg}/><//>`;
-  return html`<${RoomShell} cfg0=${{cards:3, hm:'same'}} path="cards" hash="cards" skey="bd_croom" title="Челлендж-карточки" desc="Перед матчем вам выпадают случайные условия. Можно принять, один раз сменить и один раз отклонить карточку. Потом играете матч и выполняете их." settings=${settings} init=${caInitH} reduce=${caReduceH} start="play" Board=${CardsBoardH} local=${true}/>`;
+  return html`<${RoomShell} cfg0=${{cards:3, hm:'same'}} path="cards" hash="cards" title="Челлендж-карточки" desc="Перед матчем вам выпадают случайные условия. Можно принять, один раз сменить и один раз отклонить карточку. Потом играете матч и выполняете их." settings=${settings} init=${caInitH} reduce=${caReduceH} Board=${CardsBoardH}/>`;
 }
 function Guess(){
-  const [cfg, setCfg] = useState({rounds:10, kind:'all'});
-  const [nick, setNick] = useState(() => store.get('bd_nick', ''));
-  const [code, setCode] = useState(() => !fbDb || hashRoomG() ? null : store.get('bd_groom', null));
-  const [join, setJoin] = useState(hashRoomG);
-  const [local, setLocal] = useState(null), [err, setErr] = useState(null), [busy, setBusy] = useState(false);
-  const uid = useMemo(getUid, []);
-  const [online, setOnline] = useState(undefined);
-  useEffect(() => {
-    if (!code || !fbDb) return;
-    const r = fbDb.ref(GU_PATH + '/' + code + '/state');
-    const h = r.on('value', x => setOnline(x.val()), e => { setErr((e && e.message) || 'Нет связи с базой'); setOnline(null); });
-    return () => r.off('value', h);
-  }, [code]);
-  const nm = n => n.trim() || 'Игрок';
-  const dispatchOnline = a => fbDb.ref(GU_PATH + '/' + code + '/state').transaction(cur => (cur ? guReduce(cur, a) : cur)).catch(e => setErr(e.message));
-  const create = async () => {
-    setBusy(true); setErr(null);
-    try {
-      for (let i = 0; i < 6; i++){
-        const c = genCode();
-        const res = await fbDb.ref(GU_PATH + '/' + c + '/state').transaction(cur => (cur === null ? guInit(cfg, {A:{uid, name:nm(nick)}}) : undefined));
-        if (res.committed){ store.set('bd_groom', c); setCode(c); setBusy(false); return; }
-      }
-      throw new Error('Не удалось создать комнату, попробуй ещё раз');
-    } catch (e){ setErr(e.message); }
-    setBusy(false);
-  };
-  const joinRoom = async () => {
-    setBusy(true); setErr(null);
-    try {
-      const c = join.trim().toUpperCase(); if (c.length < 4) throw new Error('Введи код комнаты');
-      const pre = (await fbDb.ref(GU_PATH + '/' + c + '/state/ver').once('value')).val();
-      if (pre && CAT_VER && pre !== CAT_VER) throw new Error('У вас разные версии каталога предметов. Обнови страницу (Ctrl+F5) и попробуй ещё раз.');
-      const res = await fbDb.ref(GU_PATH + '/' + c + '/state').transaction(cur => {
-        if (cur === null) return null;
-        const sa = cur.seats || {};
-        if ((sa.A && sa.A.uid === uid) || (sa.B && sa.B.uid === uid)) return cur;
-        if (sa.B || cur.solo) return undefined;
-        return {...cur, seats:{...sa, B:{uid, name:nm(nick)}}, phase:'play'};
-      });
-      if (!res.committed || !res.snapshot.exists()) throw new Error('Комната не найдена или уже заполнена');
-      store.set('bd_groom', c); setCode(c);
-    } catch (e){ setErr(e.message); }
-    setBusy(false);
-  };
-  const leave = () => { store.set('bd_groom', null); setCode(null); setOnline(undefined); setLocal(null); };
-  if (local) return html`<${GuessBoard} st=${local} controls=${['A']} dispatch=${a => setLocal(x => guReduce(x, {...a, seat:'A'}))} onExit=${leave}/>`;
-  if (code){
-    if (online === undefined) return html`<div className="panel p-6 text-center"><div className="spin"></div><p className="muted mt-3">Подключаемся к комнате…</p></div>`;
-    if (online === null) return html`<div className="panel p-6 text-center"><p>Комната не найдена.</p>${err ? html`<pre className="err">${err}</pre>` : null}<button className="btn mt-3" onClick=${leave}>Назад</button></div>`;
-    const sa = online.seats || {}, my = sa.A && sa.A.uid === uid ? 'A' : (sa.B && sa.B.uid === uid ? 'B' : null);
-    const link = location.origin + location.pathname + '#guess-' + code;
-    return html`<div className="flex flex-col gap-4">
-      <div className="panel p-3 flex flex-wrap items-center justify-between gap-2"><span>Комната <b className="disp" style=${{color:'var(--gold2)',letterSpacing:'.2em'}}>${code}</b></span><span className="flex gap-2"><${CopyBtn} text=${code}>Копировать код<//><${CopyBtn} text=${link}>Копировать ссылку<//></span></div>
-      ${err ? html`<pre className="err">${err}</pre>` : null}
-      <${GuessBoard} st=${online} controls=${my ? [my] : []} dispatch=${a => dispatchOnline({...a, seat:my})} onExit=${leave}/>
-    </div>`;
-  }
-  return html`<div className="flex flex-col gap-5">
-    <div className="hero text-center"><h2 className="hero-t" style=${{fontSize:'clamp(30px,6vw,52px)'}}>Угадай предмет</h2>
-      <p className="muted" style=${{maxWidth:'60ch',margin:'0 auto'}}>Три режима: «Пиксель» (угадай запикселенную иконку, с каждой ошибкой она чётче), «Статы» (угадай предмет по характеристикам) и «Оригинал» (найди набор характеристик без подделок).</p></div>
-    <div className="grid gap-4 md:grid-cols-2">
-      <div className="panel p-5 flex flex-col gap-4">
-        <div className="panel-h">Настройки</div>
+  const settings=({cfg,setCfg})=>html`<${Fragment}>
         <div><div className="flex justify-between"><span>Вопросов</span><b className="disp num">${cfg.rounds}</b></div><input type="range" min="5" max="20" step="5" value=${cfg.rounds} onChange=${e => setCfg({...cfg, rounds:Number(e.target.value)})}/></div>
         <div className="flex justify-between items-center gap-2"><span>Подсказки</span><${Seg} value=${cfg.kind} options=${[{v:'all', l:'Все'}, {v:'pixel', l:'Пиксель'}, {v:'stats', l:'Статы'}, {v:'fake', l:'Оригинал'}]} onChange=${v => setCfg({...cfg, kind:v})}/></div>
-        <button className="btn gold" onClick=${() => setLocal(guInit(cfg, {A:{name:nm(nick)}}, true))}>Играть одному</button>
-      </div>
-      <div className="panel p-5 flex flex-col gap-3">
-        <div className="panel-h">Онлайн с другом</div>${!fbDb ? html`<p className="muted">Онлайн-режим пока переносится на Supabase.</p>` : null}
-        ${hashRoomG() ? html`<div className="chip gold" style=${{whiteSpace:'normal'}}>Тебя пригласили в комнату ${hashRoomG()}. Введи ник и нажми «Войти».</div>` : null}
-        <input className="fld" placeholder="Твой ник" maxLength="20" value=${nick} onChange=${e => { setNick(e.target.value); store.set('bd_nick', e.target.value); }}/>
-        <button className="btn gold" disabled=${busy || !fbDb} onClick=${create}>Создать комнату</button>
-        <div className="flex gap-2"><input className="fld" placeholder="Код комнаты" maxLength="6" value=${join} onChange=${e => setJoin(e.target.value)}/><button className="btn" disabled=${busy || !fbDb} onClick=${joinRoom}>Войти</button></div>
-        ${err ? html`<pre className="err">${err}</pre>` : null}
-      </div>
-    </div>
-  </div>`;
+  <//>`;
+  return html`<${RoomShell} cfg0=${{rounds:10,kind:'all'}} path="guess" hash="guess" title="Угадай предмет"
+    desc="Три режима: «Пиксель» (угадай запикселенную иконку, с каждой ошибкой она чётче), «Статы» (угадай предмет по характеристикам) и «Оригинал» (найди набор характеристик без подделок)."
+    settings=${settings} init=${guInit} reduce=${guReduce} Board=${GuessBoard} solo=${true}/>`;
 }
 
 /* ---------- вкладки слотов ---------- */

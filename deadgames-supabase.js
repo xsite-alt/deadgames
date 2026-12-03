@@ -21,7 +21,7 @@ async function dgRpc(name,args){
 }
 function dgError(e){
   const m=e?.message||String(e);
-  return ({ROOM_FULL:'Комната уже заполнена',ROOM_NOT_FOUND:'Комната не найдена',ROOM_STARTED:'Игра уже идёт',CATALOG_MISMATCH:'Версии каталога различаются. Обнови страницу.',INVALID_CONFIG:'Настройки или версия каталога не поддерживаются сервером.',INVALID_BUILD:'Сборка не прошла проверку сервера.',INVALID_CARDS:'Выбери три доступные карты.',INVALID_ROUND:'Раунд уже сменился.',STALE_REVISION:'Состояние изменилось. Попробуй ещё раз.',INVALID_PHASE_OR_ACTION:'Это действие сейчас недоступно.',ROOM_LIMIT:'Слишком много созданных комнат. Попробуй позже.'})[m]||m;
+  return ({ROOM_FULL:'Комната уже заполнена',ROOM_NOT_FOUND:'Комната не найдена',ROOM_STARTED:'Игра уже идёт',CATALOG_MISMATCH:'Версии каталога различаются. Обнови страницу.',INVALID_CONFIG:'Настройки или версия каталога не поддерживаются сервером.',INVALID_BUILD:'Сборка не прошла проверку сервера.',INVALID_CARDS:'Выбери три доступные карты.',INVALID_BID:'Ставка должна быть выше текущей и укладываться в бюджет.',INVALID_ITEM:'Этот предмет уже участвовал в торгах или недоступен.',QUESTION_POOL_EMPTY:'Не удалось подобрать вопросы из каталога.',INVALID_ROUND:'Раунд уже сменился.',STALE_REVISION:'Состояние изменилось. Попробуй ещё раз.',INVALID_PHASE_OR_ACTION:'Это действие сейчас недоступно.',ROOM_LIMIT:'Слишком много созданных комнат. Попробуй позже.'})[m]||m;
 }
 async function dgRoomRead(mode,code,user){
   const r=await dgClient.from('game_rooms').select('id').eq('mode',mode).eq('code',code).maybeSingle();
@@ -74,19 +74,36 @@ async function dgDraftRead(code,user){
   return room;
 }
 
-async function dgDraftEnter(code,nick,cfg){
+async function dgSideRead(mode,code,user){
+  const room=await dgRoomRead(mode,code,user);
+  if(!room) return null;
+  const {snapshot,own,me}=room;
+  if(own.hero_pick && snapshot.hero && !snapshot.hero.done){
+    snapshot.hero={...snapshot.hero,pick:{...snapshot.hero.pick,[me]:own.hero_pick}};
+  }
+  if(own.answer && snapshot.phase==='play') snapshot.ans={[me]:own.answer};
+  return room;
+}
+
+async function dgEnter(kind,code,nick,cfg,mode){
   await dgUser();
+  const params={p_nick:nick,p_ver:CAT_VER};
+  if(mode) params.p_mode=mode;
   if(code){
-    await dgRpc('deadgames_draft_join',{p_code:code,p_nick:nick,p_ver:CAT_VER});
+    await dgRpc('deadgames_'+kind+'_join',{...params,p_code:code});
     return code;
   }
   for(let i=0;i<6;i++){
     const next=genCode();
     try{
-      await dgRpc('deadgames_draft_create',{p_code:next,p_nick:nick,p_cfg:cfg,p_ver:CAT_VER});
+      await dgRpc('deadgames_'+kind+'_create',{...params,p_code:next,p_cfg:cfg});
       return next;
     }catch(e){
       if(e.code!=='23505'||i===5) throw e;
     }
   }
+}
+
+function dgDraftEnter(code,nick,cfg){
+  return dgEnter('draft',code,nick,cfg);
 }
