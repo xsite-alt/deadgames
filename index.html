@@ -451,9 +451,6 @@ body.no-anim .rl-wheel{animation:none}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.umd.js"></script>
 
-<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
-<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
-
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.89.0/dist/umd/supabase.js"></script>
 <script src="deadgames-supabase.js"></script>
 <script id="logic">
@@ -987,23 +984,8 @@ function useLocalSession(cfg, names){
   }), [sett, names, moves, patch]);
 }
 
-/* ======================= FIREBASE (Realtime Database, SDK 8.10.1) =======================
-   Ключи веб-приложения Firebase не секретные: доступ к данным ограничивают правила базы (см. README). */
-const firebaseConfig = {
-  apiKey: "AIzaSyAyy-x79merf8y6lCemeweeJMh4VjPeqAs",
-  authDomain: "deadlockminigames.firebaseapp.com",
-  databaseURL: "https://deadlockminigames-default-rtdb.europe-west1.firebasedatabase.app",
-  projectId: "deadlockminigames",
-  storageBucket: "deadlockminigames.firebasestorage.app",
-  messagingSenderId: "420745489915",
-  appId: "1:420745489915:web:423937b77755e014be6f5e",
-  measurementId: "G-PK0WGDVRXN"
-};
-let fbDb = null;
-try {
-  if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
-  fbDb = firebase.database();
-} catch (e) { console.error('Firebase init failed', e); }
+/* Legacy online modes are disabled until migrated; local modes remain available. */
+const fbDb = null;
 
 // Постоянный анонимный id игрока в этом браузере (без Firebase Auth).
 function getUid(){
@@ -1536,7 +1518,7 @@ function Lobby({cfg, setCfg, names, setNames, conn, setConn, dbh, onStartLocal, 
       <div className="text-center"><button className="btn gold" style=${{fontSize:'17px',padding:'14px 34px'}} onClick=${onStartLocal}>Начать игру</button></div>
     </div>` : html`<div className="panel p-5 flex flex-col gap-4">
       <div className="panel-h">Онлайн-комната</div>
-      ${off ? html`<p className="muted">Не удалось подключиться к Firebase. Проверь интернет и настройки базы. Локальный режим работает.</p>` : null}
+      ${off ? html`<p className="muted">Онлайн-режим пока переносится на Supabase. Локальный режим работает.</p>` : null}
       ${hashRoomD() ? html`<div className="chip gold" style=${{whiteSpace:'normal'}}>Тебя пригласили в комнату ${hashRoomD()}. Введи ник и нажми «Войти».</div>` : null}
       <div>
         <label className="muted" htmlFor="nick" style=${{fontSize:'12px'}}>Твой ник</label>
@@ -2406,7 +2388,7 @@ function Auction(){
   const [cfg, setCfg] = useState({budget:100, rounds:6, timer:30, hm:'same'});
   const rcfg = () => cfg;
   const [nick, setNick] = useState(() => store.get('bd_nick', ''));
-  const [code, setCode] = useState(() => hashRoom() ? null : store.get('bd_aroom', null));
+  const [code, setCode] = useState(() => !fbDb || hashRoom() ? null : store.get('bd_aroom', null));
   const [join, setJoin] = useState(hashRoom);
   const [mode, setMode] = useState(null);       // null | 'local'
   const [local, setLocal] = useState(null);
@@ -2475,7 +2457,7 @@ function Auction(){
         <button className="btn gold" onClick=${() => { setLocal(auInitH(rcfg(), {A:{name:'Игрок А'}, B:{name:'Игрок Б'}})); setMode('local'); }}>Играть на одном экране</button>
       </div>
       <div className="panel p-5 flex flex-col gap-3">
-        <div className="panel-h">Онлайн с другом</div>
+        <div className="panel-h">Онлайн с другом</div>${!fbDb ? html`<p className="muted">Онлайн-режим пока переносится на Supabase.</p>` : null}
         ${hashRoom() ? html`<div className="chip gold" style=${{whiteSpace:'normal'}}>Тебя пригласили в комнату ${hashRoom()}. Введи ник и нажми «Войти».</div>` : null}
         <input className="fld" placeholder="Твой ник" maxLength="20" value=${nick} onChange=${e => { setNick(e.target.value); store.set('bd_nick', e.target.value); }}/>
         <button className="btn gold" disabled=${busy || !fbDb} onClick=${create}>Создать комнату</button>
@@ -2632,7 +2614,7 @@ function RoomShell({cfg0, path, hash, skey, title, desc, settings, init, reduce,
   const rm = () => { const m = new RegExp('^#' + hash + '-([A-Za-z0-9]{4,8})$').exec(location.hash); return m ? m[1].toUpperCase() : ''; };
   const [cfg, setCfg] = useState(cfg0);
   const [nick, setNick] = useState(() => store.get('bd_nick', ''));
-  const [code, setCode] = useState(() => rm() ? null : store.get(skey, null));
+  const [code, setCode] = useState(() => !fbDb || rm() ? null : store.get(skey, null));
   const [join, setJoin] = useState(rm);
   const [lc, setLc] = useState(null), [err, setErr] = useState(null), [busy, setBusy] = useState(false);
   const uid = useMemo(getUid, []), [online, setOnline] = useState(undefined);
@@ -2692,7 +2674,7 @@ function RoomShell({cfg0, path, hash, skey, title, desc, settings, init, reduce,
     <div className="grid gap-4 md:grid-cols-2">
       <div className="panel p-5 flex flex-col gap-4"><div className="panel-h">Настройки</div>${settings({cfg, setCfg})}
         ${local ? html`<button className="btn gold" onClick=${() => setLc(init(cfg, {A:{name:'Игрок А'}, B:{name:'Игрок Б'}}))}>Играть на одном экране</button>` : null}</div>
-      <div className="panel p-5 flex flex-col gap-3"><div className="panel-h">Онлайн с другом</div>
+      <div className="panel p-5 flex flex-col gap-3"><div className="panel-h">Онлайн с другом</div>${!fbDb ? html`<p className="muted">Онлайн-режим пока переносится на Supabase.</p>` : null}
         ${rm() ? html`<div className="chip gold" style=${{whiteSpace:'normal'}}>Тебя пригласили в комнату ${rm()}. Введи ник и нажми «Войти».</div>` : null}
         <input className="fld" placeholder="Твой ник" maxLength="20" value=${nick} onChange=${e => { setNick(e.target.value); store.set('bd_nick', e.target.value); }}/>
         <button className="btn gold" disabled=${busy || !fbDb} onClick=${create}>Создать комнату</button>
@@ -2940,7 +2922,7 @@ function Cards(){
 function Guess(){
   const [cfg, setCfg] = useState({rounds:10, kind:'all'});
   const [nick, setNick] = useState(() => store.get('bd_nick', ''));
-  const [code, setCode] = useState(() => hashRoomG() ? null : store.get('bd_groom', null));
+  const [code, setCode] = useState(() => !fbDb || hashRoomG() ? null : store.get('bd_groom', null));
   const [join, setJoin] = useState(hashRoomG);
   const [local, setLocal] = useState(null), [err, setErr] = useState(null), [busy, setBusy] = useState(false);
   const uid = useMemo(getUid, []);
@@ -3007,7 +2989,7 @@ function Guess(){
         <button className="btn gold" onClick=${() => setLocal(guInit(cfg, {A:{name:nm(nick)}}, true))}>Играть одному</button>
       </div>
       <div className="panel p-5 flex flex-col gap-3">
-        <div className="panel-h">Онлайн с другом</div>
+        <div className="panel-h">Онлайн с другом</div>${!fbDb ? html`<p className="muted">Онлайн-режим пока переносится на Supabase.</p>` : null}
         ${hashRoomG() ? html`<div className="chip gold" style=${{whiteSpace:'normal'}}>Тебя пригласили в комнату ${hashRoomG()}. Введи ник и нажми «Войти».</div>` : null}
         <input className="fld" placeholder="Твой ник" maxLength="20" value=${nick} onChange=${e => { setNick(e.target.value); store.set('bd_nick', e.target.value); }}/>
         <button className="btn gold" disabled=${busy || !fbDb} onClick=${create}>Создать комнату</button>
@@ -3256,12 +3238,12 @@ function App(){
   const [conn, setConn] = useState('online');
   const [cfg, setCfg] = useState({rounds:8, mode:'balance', order:'ramp', hm:'same'});
   const [names, setNames] = useState({A:'Игрок А', B:'Игрок Б'});
-  const [roomCode0] = useState(() => hashRoomD() ? null : store.get('bd_room', null));
+  const [roomCode0] = useState(() => !fbDb || hashRoomD() ? null : store.get('bd_room', null));
   const [game, setGame] = useState(() => gameFromHash(location.hash) || (roomCode0 ? 'draft' : null));
   useEffect(() => { const h = () => setGame(gameFromHash(location.hash)); window.addEventListener('hashchange', h); return () => window.removeEventListener('hashchange', h); }, []);
   const openGame = g => { location.hash = g ? '#' + g : ''; setGame(g); };
   const [localRun, setLocalRun] = useState(null);
-  const [roomCode, setRoomCode] = useState(() => hashRoomD() ? null : store.get('bd_room', null));
+  const [roomCode, setRoomCode] = useState(() => !fbDb || hashRoomD() ? null : store.get('bd_room', null));
   const [dbh] = useState(() => ({status:fbDb ? 'ready' : 'off', db:fbDb, uid:getUid(), canWrite:true}));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
