@@ -21,7 +21,9 @@ async function dgRpc(name,args){
 }
 function dgError(e){
   const m=e?.message||String(e);
-  return ({ROOM_FULL:'Комната уже заполнена',ROOM_NOT_FOUND:'Комната не найдена',ROOM_STARTED:'Игра уже идёт',CATALOG_MISMATCH:'Версии каталога различаются. Обнови страницу.',INVALID_CONFIG:'Настройки или версия каталога не поддерживаются сервером.',INVALID_BUILD:'Сборка не прошла проверку сервера.',INVALID_CARDS:'Выбери три доступные карты.',INVALID_BID:'Ставка должна быть выше текущей и укладываться в бюджет.',INVALID_ITEM:'Этот предмет уже участвовал в торгах или недоступен.',QUESTION_POOL_EMPTY:'Не удалось подобрать вопросы из каталога.',INVALID_ROUND:'Раунд уже сменился.',STALE_REVISION:'Состояние изменилось. Попробуй ещё раз.',INVALID_PHASE_OR_ACTION:'Это действие сейчас недоступно.',ROOM_LIMIT:'Слишком много созданных комнат. Попробуй позже.'})[m]||m;
+  if(!navigator.onLine) return 'Нет подключения к интернету';
+  if(e instanceof TypeError||/failed to fetch|networkerror|load failed|aborterror/i.test(m)) return 'Не удалось связаться с сервером. Попробуй ещё раз.';
+  return ({ROOM_FULL:'Комната уже заполнена',ROOM_NOT_FOUND:'Комната не найдена',ROOM_STARTED:'Матч уже идёт. В него могут вернуться только участники.',NOT_MEMBER:'Эта сессия не входит в комнату.',AUTH_REQUIRED:'Не удалось восстановить гостевую сессию. Обнови страницу.',INVALID_HERO:'Выбор героя уже принят или недоступен.',INVALID_RESULT:'Результат уже записан или недоступен.',INVALID_REPLACEMENT:'Эта замена уже недоступна.',INVALID_CARD:'Эта карта уже недоступна.',INVALID_VOTE:'Этот голос недоступен.',CATALOG_MISMATCH:'Версии каталога различаются. Обнови страницу.',INVALID_CONFIG:'Настройки или версия каталога не поддерживаются сервером.',INVALID_BUILD:'Сборка не прошла проверку сервера.',INVALID_CARDS:'Выбери три доступные карты.',INVALID_BID:'Ставка должна быть выше текущей и укладываться в бюджет.',INVALID_ITEM:'Этот предмет уже участвовал в торгах или недоступен.',QUESTION_POOL_EMPTY:'Не удалось подобрать вопросы из каталога.',INVALID_ROUND:'Раунд уже сменился.',STALE_REVISION:'Состояние изменилось. Попробуй ещё раз.',INVALID_PHASE_OR_ACTION:'Это действие сейчас недоступно.',ROOM_LIMIT:'Слишком много созданных комнат. Попробуй позже.'})[m]||(e?.code?'Сервер не принял запрос. Попробуй ещё раз.':m);
 }
 async function dgRoomRead(mode,code,user){
   const r=await dgClient.from('game_rooms').select('id').eq('mode',mode).eq('code',code).maybeSingle();
@@ -96,7 +98,8 @@ async function dgEnter(kind,code,nick,cfg,mode){
   for(let i=0;i<6;i++){
     const next=genCode();
     try{
-      await dgRpc('deadgames_'+kind+'_create',{...params,p_code:next,p_cfg:cfg});
+      const options=kind==='budget'?{p_budget:cfg.budget,p_max:cfg.max,p_hm:cfg.hm}:{p_cfg:cfg};
+      await dgRpc('deadgames_'+kind+'_create',{...params,p_code:next,...options});
       return next;
     }catch(e){
       if(e.code!=='23505'||i===5) throw e;
@@ -106,4 +109,8 @@ async function dgEnter(kind,code,nick,cfg,mode){
 
 function dgDraftEnter(code,nick,cfg){
   return dgEnter('draft',code,nick,cfg);
+}
+
+function dgBudgetEnter(code,nick,cfg){
+  return dgEnter('budget',code,nick,cfg);
 }

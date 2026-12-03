@@ -50,7 +50,7 @@ body{margin:0;color:var(--text);font:15px/1.4 var(--f-body);
 .inl{display:inline-flex;align-items:center;gap:6px}
 .brand{font-family:var(--f-head);font-weight:700;font-size:20px;color:var(--gold2);display:flex;align-items:center;gap:8px}
 .hero{position:relative;isolation:isolate;padding-top:10px}
-.hero::before{content:"";position:absolute;left:50%;bottom:-10px;width:min(760px,100%);height:150%;transform:translateX(-50%);z-index:-1;
+.hero::before{content:"";position:absolute;left:50%;bottom:-10px;width:min(760px,100%);height:150%;transform:translateX(-50%);z-index:-1;pointer-events:none;
   background:repeating-conic-gradient(from -90deg at 50% 88%,rgba(var(--acc),.17) 0 4deg,transparent 4deg 10deg);
   -webkit-mask:radial-gradient(ellipse 60% 70% at 50% 88%,#000,transparent 75%);mask:radial-gradient(ellipse 60% 70% at 50% 88%,#000,transparent 75%)}
 .hero-t{font-family:var(--f-head);font-weight:800;font-size:clamp(42px,9vw,78px);line-height:1.02;margin:6px 0 8px;color:var(--gold2);text-shadow:0 3px 0 #000,0 0 28px rgba(var(--acc),.28)}
@@ -440,6 +440,34 @@ body.no-anim .rl-wheel{animation:none}
 @keyframes ptring{from{opacity:.95;transform:translate(-50%,-50%) scale(.08)}to{opacity:0;transform:translate(-50%,-50%) scale(1)}}
 .pt.slash{height:3px;background:linear-gradient(90deg,transparent,var(--c),transparent);box-shadow:0 0 10px var(--c);animation:ptslash var(--dur,.45s) ease-out both}
 @keyframes ptslash{0%{opacity:1;transform:translate(-50%,-50%) rotate(var(--rot,0deg)) scaleX(0)}35%{opacity:1;transform:translate(-50%,-50%) rotate(var(--rot,0deg)) scaleX(1)}100%{opacity:0;transform:translate(-50%,-50%) rotate(var(--rot,0deg)) scaleX(1.05)}}
+
+.room-toolbar,.room-details,.room-actions,.room-entry,.match-actions{display:flex;align-items:center;gap:8px;min-width:0}
+.room-toolbar{justify-content:space-between;flex-wrap:wrap}
+.room-details,.room-actions,.match-actions{flex-wrap:wrap}
+.room-details b{color:var(--gold2);letter-spacing:.16em;user-select:all}
+.room-details .chip{overflow-wrap:anywhere}
+.room-entry input{min-width:0;flex:1}
+.room-entry .btn{flex:none}
+.match-actions{justify-content:center}
+.saved-rooms ul{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px}
+.saved-rooms li{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.saved-rooms li+li{border-top:1px solid var(--edge);padding-top:8px}
+.saved-rooms .num{margin-inline-start:6px}
+.draft-trio{display:grid;grid-template-columns:repeat(3,minmax(0,124px));justify-content:center;gap:12px;padding-bottom:12px}
+.draft-trio .card,.draft-trio .trayslot{width:100%;min-width:0}
+.draft-trio .trayslot{max-width:80px;justify-self:center}
+@media(max-width:480px){
+  input.fld{font-size:16px}
+  .room-actions{width:100%}
+  .room-actions .btn{min-height:42px;flex:1 1 auto}
+  .saved-rooms .btn{width:100%;min-height:44px}
+  .draft-trio{grid-template-columns:repeat(3,minmax(0,94px));gap:5px}
+  .draft-trio .card{--cw:clamp(62px,21vw,94px)}
+  .seg{flex-wrap:wrap;max-width:100%;min-width:0}
+  button.seg-b{padding-inline:10px}
+  .brand{min-width:0;flex-wrap:wrap;text-align:left}
+  .match-actions .btn{min-height:44px}
+}
 </style>
 </head>
 <body>
@@ -452,7 +480,7 @@ body.no-anim .rl-wheel{animation:none}
 <script src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.umd.js"></script>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.89.0/dist/umd/supabase.js"></script>
-<script src="deadgames-supabase.js?v=20261203-rooms"></script>
+<script src="deadgames-supabase.js?v=20261203-lobby"></script>
 <script id="logic">
 /* ======================= КАТАЛОГ ПРЕДМЕТОВ (динамическая загрузка) =======================
    Хардкода нет: при старте качаем предметы из Deadlock Assets API (сообщество датамайнеров) на английском и русском,
@@ -742,6 +770,34 @@ const store = {
   get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch(e){ return d; } },
   set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
 };
+
+const ONLINE_MODES=['draft','auction','guess','budget','cards'];
+const validRoomCode=code=>typeof code==='string'&&/^[A-Z0-9]{4,12}$/.test(code);
+const roomInvite=(game,hash=location.hash)=>{
+  const prefix='#'+game+'-';
+  const code=hash.startsWith(prefix)?hash.slice(prefix.length).toUpperCase():'';
+  return validRoomCode(code)?code:'';
+};
+function savedRoomCodes(game){
+  const latest=store.get('bd_sb_'+game,null);
+  const recent=store.get('bd_sb_recent_'+game,[]);
+  return [...new Set([latest,...(Array.isArray(recent)?recent:[])].filter(validRoomCode))];
+}
+function saveRoomCodes(game,codes){
+  store.set('bd_sb_recent_'+game,codes.slice(1));
+  store.set('bd_sb_'+game,codes[0]??null);
+}
+function rememberRoom(game,code){
+  saveRoomCodes(game,[code,...savedRoomCodes(game).filter(c=>c!==code)]);
+}
+function forgetRoom(game,code){
+  if(code) saveRoomCodes(game,savedRoomCodes(game).filter(c=>c!==code));
+}
+function savedRoomCode(game,invite){
+  const codes=savedRoomCodes(game);
+  return invite?(codes.includes(invite)?invite:null):(codes[0]??null);
+}
+
 const PrefCtx = createContext({nameLang:'ru', descLang:'ru'});
 const UiCtx = createContext({showTip(){}, moveTip(){}, hideTip(){}, openDetail(){}});
 
@@ -930,9 +986,50 @@ function copyText(t){
 }
 // Кнопка «Копировать»: показывает, получилось или нет (раньше нажатие ничего не говорило).
 function CopyBtn({text, children}){
-  const [s, setS] = useState('');
-  const go = () => copyText(text).then(() => setS('ok'), () => setS('err')).then(() => setTimeout(() => setS(''), 1800));
-  return html`<button className="btn sm" onClick=${go}>${s === 'ok' ? 'Скопировано ✓' : (s === 'err' ? 'Не вышло, выдели и скопируй сам' : children)}</button>`;
+  const [status,setStatus]=useState('');
+  const timer=useRef(null);
+  useEffect(()=>()=>clearTimeout(timer.current),[]);
+  const copy=async()=>{
+    clearTimeout(timer.current);
+    try{await copyText(text);setStatus('ok');}
+    catch{setStatus('error');}
+    timer.current=setTimeout(()=>setStatus(''),2400);
+  };
+  return html`<button className="btn sm" onClick=${copy}>
+    <span aria-live="polite">${status==='ok'?'Скопировано ✓':status==='error'?'Не скопировалось. Повтори':children}</span>
+  </button>`;
+}
+
+function RoomNotices({offline,error,wErr,clearErr}){
+  return html`<${Fragment}>
+    ${offline||error?html`<p className="panel p-3" role="status">${offline?'Нет интернета. Подключимся, когда связь вернётся.':'Связь потеряна. Подключаемся снова…'}</p>`:null}
+    ${wErr?html`<div className="err flex flex-wrap items-center gap-2" role="alert">
+      <span>${wErr}</span><button className="btn sm" onClick=${clearErr}>Скрыть</button></div>`:null}
+  <//>`;
+}
+
+function RoomLoading({code,offline,error,loaded,onExit}){
+  return html`<div className="panel p-5 text-center mx-auto" style=${{maxWidth:'520px'}}>
+    <div className="panel-h">${loaded?'Комната недоступна':'Подключаемся к комнате '+code+'…'}</div>
+    ${loaded?html`<p className="muted mt-2">Комната больше не существует или у этой сессии нет доступа. Можно попробовать войти по приглашению заново.</p>`
+      :html`<${RoomNotices} offline=${offline} error=${error}/>`}
+    <button className="btn sm mt-3" onClick=${onExit}>${loaded?'В лобби':'Отмена'}</button>
+  </div>`;
+}
+
+function RoomToolbar({game,code,me,seats,onExit}){
+  const inviteLink=location.origin+location.pathname+'#'+game+'-'+code;
+  const peer=me?seats[other(me)]:null;
+  return html`<div className="panel p-3 room-toolbar">
+    <div className="room-details"><span>Комната <b className="disp num">${code}</b></span>
+      <span className=${cx('chip',peer&&'ok')} role="status">${peer?peer.name+' присоединился к комнате':'Ждём второго игрока…'}</span>
+    </div>
+    <div className="room-actions">
+      <${CopyBtn} text=${code}>Копировать код<//>
+      <${CopyBtn} text=${inviteLink}>Копировать ссылку<//>
+      <button className="btn sm danger" onClick=${onExit}>Выйти</button>
+    </div>
+  </div>`;
 }
 
 /* ---------- настройки лобби ---------- */
@@ -988,6 +1085,7 @@ function useLocalSession(cfg, names){
 // together, with polling as a fallback after reload or a dropped connection.
 function useSupabaseRoom(code,readSnapshot,actionRpc){
   const [current,setCurrent]=useState(undefined),[error,setError]=useState(null),[wErr,setWErr]=useState(null);
+  const [offline,setOffline]=useState(()=>!navigator.onLine);
   const live=useRef(null),refreshRoom=useRef(null),writing=useRef(false),queuedLobbyAction=useRef(null);
   useEffect(()=>{
     let closed=false,channel=null,running=null,again=false;
@@ -1013,7 +1111,7 @@ function useSupabaseRoom(code,readSnapshot,actionRpc){
       }
     };
     const refresh=()=>{
-      if(closed) return Promise.resolve(null);
+      if(closed||!navigator.onLine) return Promise.resolve(null);
       if(running){again=true;return running;}
       running=read().finally(()=>{
         running=null;
@@ -1024,11 +1122,20 @@ function useSupabaseRoom(code,readSnapshot,actionRpc){
     refreshRoom.current=read;
     refresh();
     const timer=setInterval(refresh,3000);
-    window.addEventListener('online',refresh);
+    const connectionChanged=()=>{
+      setOffline(!navigator.onLine);
+      if(navigator.onLine){
+        setError('Подключаемся снова');
+        refresh();
+      }
+    };
+    window.addEventListener('online',connectionChanged);
+    window.addEventListener('offline',connectionChanged);
     return()=>{
       closed=true;
       refreshRoom.current=null;
-      window.removeEventListener('online',refresh);
+      window.removeEventListener('online',connectionChanged);
+      window.removeEventListener('offline',connectionChanged);
       clearInterval(timer);
       if(channel) dgClient.removeChannel(channel);
     };
@@ -1036,7 +1143,7 @@ function useSupabaseRoom(code,readSnapshot,actionRpc){
 
   const dispatch=async payload=>{
     const prev=live.current;
-    if(!prev||!refreshRoom.current) return;
+    if(!prev||!refreshRoom.current||!navigator.onLine) return;
     if(writing.current){
       if(payload.t==='start'||(payload.t==='config'&&queuedLobbyAction.current?.t!=='start')){
         queuedLobbyAction.current=payload;
@@ -1056,13 +1163,24 @@ function useSupabaseRoom(code,readSnapshot,actionRpc){
         if(e.message!=='STALE_REVISION') throw e;
         const next=await read();
         if(!next||next.id!==prev.id) throw e;
+        const before=prev.snapshot,after=next.snapshot;
+        if(payload.t==='rematch'&&(
+          before.meta?.seed!==after.meta?.seed||before.match!==after.match||
+          (before.phase==='reveal'&&after.phase==='build')
+        )) return;
         if(actionRpc==='deadgames_draft_action'){
+          if(before.meta.seed!==after.meta.seed) throw e;
           // Either player may finish the hero reveal.
-          if(payload.t!=='begin'||next.snapshot.meta.status!=='playing') await send(next.revision);
+          if(payload.t!=='begin'||after.meta.status!=='playing') await send(next.revision);
         }else{
-          const before=prev.snapshot,after=next.snapshot;
           const sameTurn=before.match===after.match&&before.phase===after.phase&&before.round===after.round;
-          if(sameTurn&&['hero','vote','answer'].includes(payload.t)) await send(next.revision);
+          const budgetUpdate=actionRpc==='deadgames_budget_action'&&next.revision===prev.revision+1;
+          // Submitting a build and recording a result can race the other player's click.
+          const peer=other(prev.me);
+          const budgetReady=budgetUpdate&&payload.t==='ready'&&before.phase==='build'&&after.phase==='build'&&
+            !before.ready?.[peer]&&!!after.ready?.[peer]&&!after.ready?.[prev.me];
+          const budgetResult=budgetUpdate&&payload.t==='rematch'&&before.phase==='reveal'&&after.phase==='reveal'&&!before.res&&!!after.res;
+          if(budgetReady||budgetResult||(sameTurn&&['hero','vote','answer'].includes(payload.t))) await send(next.revision);
           else if(payload.t!=='timeout') throw e;
         }
       }
@@ -1076,17 +1194,17 @@ function useSupabaseRoom(code,readSnapshot,actionRpc){
       if(next&&refreshRoom.current===read&&live.current?.snapshot.meta?.status==='lobby') dispatch(next);
     }
   };
-  return {current,error,wErr,dispatch,clearErr:()=>setWErr(null)};
+  return {current,offline,error,wErr,dispatch,clearErr:()=>setWErr(null)};
 }
 
 function useOnlineSession(code){
-  const {current,error,wErr,dispatch,clearErr}=useSupabaseRoom(code,dgDraftRead,'deadgames_draft_action');
+  const {current,offline,error,wErr,dispatch,clearErr}=useSupabaseRoom(code,dgDraftRead,'deadgames_draft_action');
   const {meta,seats={},moves={A:{},B:{}},hero,board}=current?.snapshot||{};
   const mySeat=current?.me;
   return {
     kind:'online',meta,seats,hero,board,moves,mySeat,
     names:{A:seats.A?.name||'Игрок А',B:seats.B?.name||'Игрок Б'},
-    settings:meta,viewerSeats:mySeat?[mySeat]:[],loaded:current!==undefined,error,wErr,clearErr,
+    settings:meta,viewerSeats:mySeat?[mySeat]:[],loaded:current!==undefined,offline,error,wErr,clearErr,
     hide:(_seat,round,_tier,ids)=>dispatch({t:'hide',round,ids}),
     pick:(_seat,round,idx)=>dispatch({t:'pick',round,idx}),
     ready:(_seat,round)=>dispatch({t:'ready',round}),
@@ -1095,6 +1213,7 @@ function useOnlineSession(code){
     updateMeta:cfg=>dispatch({t:'config',cfg}),
     start:cfg=>dispatch({t:'start',cfg}),
     begin:()=>dispatch({t:'begin'}),
+    rematch:()=>dispatch({t:'rematch'}),
     heroPick:(_seat,key)=>dispatch({t:'hero',key})
   };
 }
@@ -1200,9 +1319,9 @@ function TrioRow({hider, move, pickMove, picker, names, reveal, interactive, onP
       ${active ? html`<span className="chip gold">${interactive ? 'выбери карту' : 'ожидание выбора'}</span>`
         : (pickMove ? html`<span className="chip ok">взято</span>` : (hidden ? html`<span className="chip">загадано</span>` : html`<span className="chip">загадывает…</span>`))}
     </div>
-    <div className="flex justify-center gap-4" style=${{paddingBottom:'12px'}}>
+    <div className="draft-trio">
       ${Array.from({length:HIDE_COUNT}, (_, i) => {
-        if (!hidden) return html`<div key=${i} className="trayslot" style=${{width:'80px'}}>${i + 1}</div>`;
+        if (!hidden) return html`<div key=${i} className="trayslot">${i + 1}</div>`;
         const item = hidden[i] ? BY_ID[hidden[i]] : null;
         const picked = i === pickedIdx;
         const faceUp = reveal || picked;
@@ -1327,7 +1446,7 @@ function Stage({session, d, peek}){
 }
 
 /* ---------- итоги ---------- */
-function Results({session, d, onExit}){
+function Results({session, d, onExit, onRematch}){
   const {settings, names, moves} = session;
   const sum = {A:totalSouls(d.inv.A), B:totalSouls(d.inv.B)};
   // «Баланс»: у всех одинаковые тиры, победителя по душам нет. Сайт-помощник, настоящий бой 1 на 1 идёт в игре.
@@ -1367,7 +1486,10 @@ function Results({session, d, onExit}){
       ${winner ? null : html`<div className="muted mt-1" style=${{fontSize:'14px'}}>Предметы выбраны. Удачи!</div>`}
       <div className="muted num mt-1">${names.A} <${Soul}/>${sum.A} · ${names.B} <${Soul}/>${sum.B}${winner ? html` · разница <${Soul}/>${Math.abs(sum.A - sum.B)}` : ''}</div>
       <${MatchCmds}/>
-      <div className="mt-4"><button className="btn gold" onClick=${onExit}>Играть снова</button></div>
+      <div className="mt-4 match-actions">
+        <button className="btn gold" onClick=${onRematch} disabled=${session.offline}>Реванш</button>
+        ${session.kind==='local'?html`<button className="btn" onClick=${onExit}>Выйти</button>`:null}
+      </div>
     </div>
     <div className="grid gap-4 md:grid-cols-2">${col('A')}${col('B')}</div>
     <div className="panel p-4">
@@ -1390,14 +1512,14 @@ function Results({session, d, onExit}){
 }
 
 /* ---------- игровое поле ---------- */
-function GameView({session, onExit}){
+function GameView({session, onExit, onRematch}){
   const {settings, names, moves, viewerSeats} = session;
   const d = useMemo(() => session.board || derive(settings, moves), [session.board, settings, moves]);
   const [peek, setPeek] = useState(false);
   const [sure, setSure] = useState(false);
   useEffect(() => { if (!sure) return; const t = setTimeout(() => setSure(false), 3500); return () => clearTimeout(t); }, [sure]);
   const local = viewerSeats.length === 2;
-  if (d.finished) return html`<${Results} session=${session} d=${d} onExit=${onExit}/>`;
+  if (d.finished) return html`<${Results} session=${session} d=${d} onExit=${onExit} onRematch=${onRematch}/>`;
   const pickingNow = s => d.phase === 'pick' && !(moves[s] && moves[s][d.round] && moves[s][d.round].pick);
   const hideAct = s => d.phase === 'hide' && !(moves[s] && moves[s][d.round] && moves[s][d.round].hide);
   const steps = [['hide', 'Загадывание'], ['pick', 'Выбор карт (в любом порядке)'], ['recap', 'Итог раунда']];
@@ -1405,14 +1527,14 @@ function GameView({session, onExit}){
   return html`<div className="wide flex flex-col gap-3">
     <div className="panel p-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-baseline gap-3">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <div className="disp" style=${{fontSize:'26px',color:'var(--gold2)'}}>Раунд <span className="num">${d.round}</span> / <span className="num">${settings.rounds}</span></div>
           <span className="chip">${settings.mode === 'balance' ? 'Баланс' : 'Хаос'}</span><${HeroChips} s=${settings}/>
-          ${session.kind === 'online' ? html`<span className="chip">комната ${session.meta.code}</span>` : html`<span className="chip">локально</span>`}
+          ${local?html`<span className="chip">локально</span>`:null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           ${local ? html`<label className="chip" style=${{cursor:'pointer'}}><input type="checkbox" checked=${peek} onChange=${e => setPeek(e.target.checked)}/> показывать скрытые карты</label>` : null}
-          <button className=${cx('btn sm danger')} onClick=${() => sure ? onExit() : setSure(true)}>${sure ? 'Точно выйти?' : 'Выйти'}</button>
+          ${local?html`<button className="btn sm danger" onClick=${()=>sure?onExit():setSure(true)}>${sure?'Точно выйти?':'Выйти'}</button>`:null}
         </div>
       </div>
       <div className="pbar mt-3">${Array.from({length:settings.rounds}, (_, i) => html`<i key=${i} className=${i + 1 < d.round ? 'done' : (i + 1 === d.round ? 'cur' : '')}></i>`)}</div>
@@ -1431,12 +1553,10 @@ function GameView({session, onExit}){
 }
 
 /* ---------- онлайн-комната ---------- */
-function RoomLobby({session, onLeave}){
+function RoomLobby({session}){
   const {meta, seats, mySeat} = session;
   const isHost = mySeat === 'A';
   const [cfg, setCfg] = useState({rounds:meta.rounds, mode:meta.mode, order:meta.order, hm:meta.hm || 'same'});
-  const [copied, setCopied] = useState(false);
-  const [copiedL, setCopiedL] = useState(false);
   const saveTimer=useRef(null);
   useEffect(()=>()=>clearTimeout(saveTimer.current),[]);
   const view = isHost ? cfg : {rounds:meta.rounds, mode:meta.mode, order:meta.order, hm:meta.hm || 'same'};
@@ -1447,20 +1567,6 @@ function RoomLobby({session, onLeave}){
   };
   const bIn = !!(seats.B && seats.B.uid);
   return html`<div className="wide flex flex-col gap-4">
-    <div className="panel p-5 text-center">
-      <div className="muted disp" style=${{fontSize:'12px'}}>Код комнаты</div>
-      <div className="disp num" style=${{fontSize:'clamp(40px,10vw,64px)',color:'var(--gold2)',letterSpacing:'.2em'}}>${meta.code}</div>
-      <div className="flex justify-center gap-2 mt-2">
-        <button className="btn sm" onClick=${() => copyText(meta.code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {})}>${copied ? 'Скопировано' : 'Скопировать код'}</button>
-        <button className="btn sm" onClick=${() => copyText(location.origin + location.pathname + '#draft-' + meta.code).then(() => { setCopiedL(true); setTimeout(() => setCopiedL(false), 1500); }).catch(() => {})}>${copiedL ? 'Скопировано' : 'Скопировать ссылку'}</button>
-        <button className="btn sm danger" onClick=${onLeave}>Выйти</button>
-      </div>
-      <p className="muted mt-3" style=${{fontSize:'13px'}}>Отправь другу код или ссылку-приглашение. По ссылке код подставится сам, останется ввести ник и нажать «Войти».</p>
-    </div>
-    <div className="panel p-4 flex flex-wrap gap-3 justify-between items-center">
-      <span className=${cx('chip', 'ok')}>Игрок А: ${(seats.A && seats.A.name) || '...'} ✓</span>
-      <span className=${cx('chip', bIn && 'ok')}>Игрок Б: ${bIn ? seats.B.name + ' ✓' : 'ждём подключения…'}</span>
-    </div>
     <div className="panel p-5">
       <div className="flex items-center justify-between mb-4">
         <div className="panel-h">Настройки игры</div>
@@ -1469,36 +1575,34 @@ function RoomLobby({session, onLeave}){
       <${SettingsPanel} cfg=${view} setCfg=${change} readOnly=${!isHost}/>
     </div>
     ${isHost ? html`<div className="text-center">
-      <button className="btn gold" style=${{fontSize:'17px',padding:'14px 34px'}} disabled=${!bIn}
+      <button className="btn gold" style=${{fontSize:'17px',padding:'14px 34px'}} disabled=${!bIn||session.offline}
         onClick=${() => { clearTimeout(saveTimer.current); session.start(cfg); }}>К выбору героев</button>
       ${!bIn ? html`<div className="muted mt-2" style=${{fontSize:'12px'}}>Кнопка включится, когда подключится Игрок Б.</div>` : null}
     </div>` : html`<div className="text-center muted">Ждём, пока хост начнёт игру…</div>`}
   </div>`;
 }
-function OnlineRoom({code,onLeave}){
+function OnlineRoom({code,onLeave,onCancel}){
   const s=useOnlineSession(code);
-  if(!s.loaded) return html`<div className="panel p-5 text-center mx-auto" style=${{maxWidth:'520px'}}>
-    <div className="panel-h">Подключаемся к комнате ${code}…</div>
-    ${s.error?html`<p className="muted mt-2">${s.error}. Повторяем подключение…</p>`:null}
-    <button className="btn sm mt-3" onClick=${onLeave}>Отмена</button></div>`;
-  if(!s.meta) return html`<div className="panel p-5 text-center mx-auto" style=${{maxWidth:'520px'}}>
-    <div className="panel-h">Комната недоступна</div><button className="btn mt-3" onClick=${onLeave}>В лобби</button></div>`;
-  const view=s.meta.status==='lobby'?html`<${RoomLobby} session=${s} onLeave=${onLeave}/>`
-    :s.meta.status==='heroes'?html`<${DraftHeroes} session=${s} onLeave=${onLeave}/>`
-    :html`<${GameView} session=${s} onExit=${onLeave}/>`;
-  return html`<${Fragment}>
-    ${s.error?html`<div className="panel p-3 mb-3" role="status">Связь с комнатой потеряна. Повторяем подключение…</div>`:null}
-    ${s.wErr?html`<div className="panel p-3 mb-3" role="alert">${s.wErr} <button className="btn sm ml-2" onClick=${s.clearErr}>Скрыть</button></div>`:null}
-    ${view}<//>`;
+  if(!s.meta) return html`<${RoomLoading} code=${code} loaded=${s.loaded} offline=${s.offline}
+    error=${s.error} onExit=${s.loaded?onLeave:onCancel}/>`;
+  const view=s.meta.status==='lobby'?html`<${RoomLobby} session=${s}/>`
+    :s.meta.status==='heroes'?html`<${DraftHeroes} session=${s}/>`
+    :html`<${GameView} session=${s} onExit=${onLeave} onRematch=${s.rematch}/>`;
+  return html`<div className="flex flex-col gap-3">
+    <${RoomToolbar} game="draft" code=${code} me=${s.mySeat} seats=${s.seats} onExit=${onLeave}/>
+    <${RoomNotices} offline=${s.offline} error=${s.error} wErr=${s.wErr} clearErr=${s.clearErr}/>
+    ${view}
+  </div>`;
 }
-function LocalGameInner({run, onExit}){
-  const session = useLocalSession(run.cfg, run.names);
-  return html`<${GameView} session=${session} onExit=${onExit}/>`;
+function LocalGameInner({run,onExit,onRematch}){
+  const session=useLocalSession(run.cfg,run.names);
+  return html`<${GameView} session=${session} onExit=${onExit} onRematch=${onRematch}/>`;
 }
-function LocalGame({run, onExit}){
-  const [run2, setRun2] = useState(null);
-  if (!run2) return html`<${LocalHeroStage} cfg=${run.cfg} names=${run.names} onExit=${onExit} onDone=${r => setRun2({...run, cfg:{...run.cfg, hm:run.cfg.hm === 'diff' ? 'diff' : 'same', hA:r.A, hB:r.B}})}/>`;
-  return html`<${LocalGameInner} run=${run2} onExit=${onExit}/>`;
+function LocalGame({run,onExit}){
+  const [run2,setRun2]=useState(null),[match,setMatch]=useState(0);
+  if(!run2) return html`<${LocalHeroStage} cfg=${run.cfg} names=${run.names} onExit=${onExit}
+    onDone=${r=>setRun2({...run,cfg:{...run.cfg,hA:r.A,hB:r.B}})}/>`;
+  return html`<${LocalGameInner} key=${match} run=${run2} onExit=${onExit} onRematch=${()=>setMatch(n=>n+1)}/>`;
 }
 
 /* ---------- лобби ---------- */
@@ -1770,7 +1874,7 @@ function SettingsModal({prefs, setPrefs, onClose}){
 
 /* ======================= ХАБ ======================= */
 const gameFromHash = h => /^#draft(-|$)/.test(h) ? 'draft' : /^#builds(-|$)/.test(h) ? 'builds' : (/^#auction(-|$)/.test(h) ? 'auction' : (/^#guess(-|$)/.test(h) ? 'guess' : (/^#budget(-|$)/.test(h) ? 'budget' : (/^#cards(-|$)/.test(h) ? 'cards' : (/^#roulette(-|$)/.test(h) ? 'roulette' : null)))));
-const hashRoomD = () => { const m = /^#draft-([A-Za-z0-9]{4,8})$/.exec(location.hash); return m ? m[1].toUpperCase() : ''; };
+const hashRoomD=()=>roomInvite('draft');
 const GAME_NAME = {draft:'Слепой драфт', auction:'Чёрный аукцион', guess:'Угадай предмет', budget:'Бюджетный билд', cards:'Челлендж-карточки', roulette:'Рулетка героев', builds:'Сборки героев'};
 const FAQ = [
   ['Что это за сайт?', 'Набор мини-режимов, в которые можно сыграть с другом перед или вместо обычного матча в Deadlock. Сайт только помогает выбрать предметы, сам бой идёт в игре. Регистрироваться и что-то скачивать не нужно: придумай ник и играй, прямо в браузере, на компьютере и на телефоне.'],
@@ -2136,6 +2240,27 @@ function Builds(){
     <p className="muted text-center" style=${{fontSize:'12px'}}>Оценки и отзывы появятся позже.</p>
   </div>`;
 }
+function SavedRooms({onOpen}){
+  const read=()=>ONLINE_MODES.flatMap(game=>savedRoomCodes(game).map(code=>({game,code})));
+  const [rooms,setRooms]=useState(read);
+  useEffect(()=>{
+    const refresh=()=>setRooms(read());
+    window.addEventListener('storage',refresh);
+    return()=>window.removeEventListener('storage',refresh);
+  },[]);
+  if(!rooms.length) return null;
+  return html`<section className="saved-rooms panel p-4" aria-label="Сохранённые комнаты">
+    <h2 className="panel-h">Сохранённые комнаты</h2>
+    <ul>
+      ${rooms.map(({game,code})=>html`<li key=${game+'-'+code}>
+        <span><b>${GAME_NAME[game]}</b> <span className="muted num">${code}</span></span>
+        <button className="btn gold" aria-label=${'Вернуться в матч · '+GAME_NAME[game]+' · '+code}
+          onClick=${()=>onOpen(game+'-'+code)}>Вернуться в матч</button>
+      </li>`)}
+    </ul>
+  </section>`;
+}
+
 function Hub({onOpen}){
   const [open, setOpen] = useState(-1);
   const games = [
@@ -2177,6 +2302,7 @@ function Hub({onOpen}){
       <p className="muted" style=${{maxWidth:'56ch',margin:'0 auto 14px'}}>Мини-режимы для игры в Deadlock с друзьями. Выбери режим, собери билд и вызови друга на бой.</p>
       <div className="flex flex-wrap justify-center gap-2"><span className="badge"><${Soul} size=${10}/>Бесплатно</span><span className="badge">Без регистрации</span><span className="badge">Онлайн на двоих</span></div>
     </div>
+    <${SavedRooms} onOpen=${onOpen}/>
     <div>
       <div className="panel-h text-center mb-3" style=${{fontSize:'24px'}}>Игры 1 на 1</div>
       <div className="grid gap-3 md:grid-cols-2">
@@ -2387,7 +2513,7 @@ function AuctionBoard({st, controls, dispatch: dispatch0, onExit}){
     </div>` : null}
     ${st.phase === 'bid' && item ? html`<div className="panel p-4 flex flex-wrap gap-5 items-start">
       <div style=${{width:'min(340px,100%)'}}><${ItemInfo} item=${item}/></div>
-      <div className="flex flex-col gap-3" style=${{flex:1,minWidth:'240px'}}>
+      <div className="flex flex-col gap-3" style=${{flex:1,minWidth:'min(240px,100%)'}}>
         <div className="panel-h">${can(turnSeat) ? 'Твой ход: ' : 'Ход: '}${names[turnSeat]}</div>
         <div className="muted" style=${{fontSize:'13px'}}>${bid.by ? 'Текущая ставка $' + bid.amount + ' от ' + names[bid.by] + '. Перебей или спасуй.' : 'Ставок ещё нет. Если ' + names[turnSeat] + ' спасует, предмет достанется ' + names[nom] + ' бесплатно.'}</div>
         ${can(turnSeat) && myWarn ? html`<div className="chip gold" style=${{whiteSpace:'normal'}}>⚠ ${myWarn} Спор начнётся, если ты выиграешь этот предмет.</div>` : null}
@@ -2403,9 +2529,9 @@ function AuctionBoard({st, controls, dispatch: dispatch0, onExit}){
       </div>
     </div>` : null}
     ${log.length ? html`<div className="panel p-4"><div className="panel-h mb-2">Ход торгов</div>
-      <table className="rt"><thead><tr><th>Раунд</th><th>Предмет</th><th>Достался</th><th>Цена</th></tr></thead><tbody>
+      <div className="overflow-x-auto"><table className="rt"><thead><tr><th>Раунд</th><th>Предмет</th><th>Достался</th><th>Цена</th></tr></thead><tbody>
         ${log.map((l, i) => html`<tr key=${i}><td className="num">${l.round}</td><td><span className="inl"><${ItemIcon} item=${BY_ID[l.id]} size=${22}/>${BY_ID[l.id].name[nameLang]}</span></td><td>${names[l.winner]}${l.from ? html` <span className="muted">(замена «${BY_ID[l.from].name[nameLang]}»)</span>` : ''}</td><td className="num">${'$' + l.price}</td></tr>`)}
-      </tbody></table></div>` : null}
+      </tbody></table></div></div>` : null}
   </div>`;
 }
 const auInitH = withHeroInit(auInit), auReduceH = reduceH(auReduce), AuctionBoardH = withHero(AuctionBoard);
@@ -2527,7 +2653,7 @@ function GuessBoard({st, controls, dispatch, onExit}){
     return html`<div className="flex flex-col gap-4">${scoreBar}<div className="panel p-6 text-center flex flex-col gap-3">
       <div className="panel-h">Раунды закончились</div>
       <p className="muted">${st.solo ? 'Твой результат: ' + sc.A + ' очк.' : nm('A') + ': ' + sc.A + ' · ' + nm('B') + ': ' + sc.B}</p>
-      <div className="flex flex-wrap justify-center gap-2">${controls.length ? html`<button className="btn gold" onClick=${() => dispatch({t:'rematch'})}>Ещё раз</button>` : null}<button className="btn" onClick=${onExit}>Выйти</button></div></div></div>`;
+      <div className="flex flex-wrap justify-center gap-2">${controls.length ? html`<button className="btn gold" onClick=${() => dispatch({t:'rematch'})}>Реванш</button>` : null}<button className="btn" onClick=${onExit}>Выйти</button></div></div></div>`;
   }
   if (!q) return html`<div className="panel p-6 text-center">Не удалось подобрать вопросы. Обнови страницу.<div className="mt-3"><button className="btn" onClick=${onExit}>Выйти</button></div></div>`;
   const mine=ans[me], stat=q.stats||(it?guStats(it):[]);
@@ -2551,7 +2677,7 @@ function GuessBoard({st, controls, dispatch, onExit}){
       const isW = wrong.includes(id), picked = seatsL.some(x => ans[x] && ans[x].id === id);
       const mark = reveal ? (id === corr ? 'ok' : (picked || isW ? 'bad' : '')) : (isW ? 'bad' : '');
       const lock = reveal || isW || (q.kind !== 'pixel' && mine) || !me;
-      return html`<button key=${id} className=${cx('gu-opt', mark, mine && mine.id === id && q.kind !== 'pixel' && 'me')} style=${q.kind === 'fake' ? {textAlign:'left'} : null} onClick=${() => { if (!lock) dispatch({t:'answer', seat:me, id, round:st.round}); }}>${q.kind === 'fake' ? lines(q.vars[id]) : BY_ID[id].name[nameLang]}</button>`;
+      return html`<button key=${id} className=${cx('gu-opt', mark, mine && mine.id === id && q.kind !== 'pixel' && 'me')} style=${q.kind === 'fake' ? {textAlign:'left'} : null} aria-disabled=${!!lock} onClick=${() => { if (!lock) dispatch({t:'answer', seat:me, id, round:st.round}); }}>${q.kind === 'fake' ? lines(q.vars[id]) : BY_ID[id].name[nameLang]}</button>`;
     })}</div>
     ${mine && !reveal && q.kind !== 'pixel' && !st.solo ? html`<div className="muted text-center">Ответ принят. Ждём соперника…</div>` : null}
     ${reveal ? html`<div className="panel p-4 flex flex-wrap items-center justify-between gap-3">
@@ -2562,44 +2688,32 @@ function GuessBoard({st, controls, dispatch, onExit}){
   </div>`;
 }
 /* ---------- окна создания и восстановления онлайн-комнат ---------- */
-function OnlineSideRoom({path,hash,code,Board,onExit}){
-  const read=useCallback((c,u)=>dgSideRead(path,c,u),[path]);
-  const {current,error,wErr,dispatch,clearErr}=useSupabaseRoom(code,read,'deadgames_side_action');
-  if(current===undefined) return html`<div className="panel p-6 text-center"><div className="spin"></div>
-    <p className="muted mt-3">Подключаемся к комнате…</p>
-    ${error?html`<p role="status">${error}. Повторяем подключение…</p>`:null}
-    <button className="btn mt-3" onClick=${onExit}>Назад</button></div>`;
-  if(!current) return html`<div className="panel p-6 text-center">Комната недоступна.
-    <button className="btn mt-3" onClick=${onExit}>Назад</button></div>`;
-  const link=location.origin+location.pathname+'#'+hash+'-'+code;
+function OnlineSideRoom({path,hash,code,Board,onExit,onCancel}){
+  const read=useCallback((c,u)=>path==='budget'?dgBudgetRead(c,u):dgSideRead(path,c,u),[path]);
+  const actionRpc=path==='budget'?'deadgames_budget_action':'deadgames_side_action';
+  const {current,offline,error,wErr,dispatch,clearErr}=useSupabaseRoom(code,read,actionRpc);
+  if(!current) return html`<${RoomLoading} code=${code} loaded=${current!==undefined} offline=${offline}
+    error=${error} onExit=${current===null?onExit:onCancel}/>`;
   return html`<div className="flex flex-col gap-4">
-    <div className="panel p-3 flex flex-wrap items-center justify-between gap-2">
-      <span>Комната <b className="disp" style=${{color:'var(--gold2)',letterSpacing:'.2em'}}>${code}</b></span>
-      <span className="flex flex-wrap gap-2"><${CopyBtn} text=${code}>Копировать код<//>
-        <${CopyBtn} text=${link}>Копировать ссылку<//><button className="btn sm danger" onClick=${onExit}>Выйти</button></span>
-    </div>
-    ${error?html`<p className="muted" role="status">Связь потеряна. Повторяем подключение…</p>`:null}
-    ${wErr?html`<div className="err" role="alert">${wErr} <button className="btn sm" onClick=${clearErr}>Скрыть</button></div>`:null}
+    <${RoomToolbar} game=${hash} code=${code} me=${current.me} seats=${current.snapshot.seats} onExit=${onExit}/>
+    <${RoomNotices} offline=${offline} error=${error} wErr=${wErr} clearErr=${clearErr}/>
     <${Board} st=${current.snapshot} controls=${[current.me]} dispatch=${a=>dispatch({...a,match:current.snapshot.match})} onExit=${onExit}/>
   </div>`;
 }
 
 function RoomShell({cfg0,path,hash,title,desc,settings,settingsTitle='Настройки',init,reduce,Board,solo=false}){
-  const storageKey='bd_sb_'+hash;
-  const invite=()=>new RegExp('^#'+hash+'-([A-Za-z0-9]{4,12})$').exec(location.hash)?.[1]?.toUpperCase()||'';
+  const invite=()=>roomInvite(hash);
   const [cfg,setCfg]=useState(cfg0),[nick,setNick]=useState(()=>store.get('bd_nick',''));
   const [join,setJoin]=useState(invite),[invited,setInvited]=useState(invite);
-  const [code,setCode]=useState(()=>{
-    const saved=store.get(storageKey,null);
-    return !invite()||invite()===saved?saved:null;
-  });
+  const [code,setCode]=useState(()=>savedRoomCode(hash,invite()));
   const [local,setLocal]=useState(null),[err,setErr]=useState(null),[busy,setBusy]=useState(false);
   const entering=useRef(false);
   useEffect(()=>{
     const update=()=>{
       const next=invite();
       setInvited(next);
-      if(next) setJoin(next);
+      setCode(savedRoomCode(hash,next));
+      if(next){setJoin(next);setLocal(null);}
     };
     window.addEventListener('hashchange',update);
     return()=>window.removeEventListener('hashchange',update);
@@ -2607,7 +2721,7 @@ function RoomShell({cfg0,path,hash,title,desc,settings,settingsTitle='Настр
   const go=async create=>{
     if(entering.current) return;
     const inCode=join.trim().toUpperCase();
-    if(!create && !/^[A-Z0-9]{4,12}$/.test(inCode)){
+    if(!create&&!validRoomCode(inCode)){
       setErr('Введи код комнаты');
       return;
     }
@@ -2615,42 +2729,46 @@ function RoomShell({cfg0,path,hash,title,desc,settings,settingsTitle='Настр
     setBusy(true);
     setErr(null);
     try{
-      const next=await dgEnter('side',create?null:inCode,nick.trim()||'Игрок',cfg,path);
-      store.set(storageKey,next);
+      const nickname=nick.trim()||'Игрок', entered=create?null:inCode;
+      const next=path==='budget'?await dgBudgetEnter(entered,nickname,cfg):await dgEnter('side',entered,nickname,cfg,path);
+      rememberRoom(hash,next);
       setCode(next);
       setInvited(next);
       history.replaceState(null,'','#'+hash+'-'+next);
     }catch(e){setErr(dgError(e));}
     finally{entering.current=false;setBusy(false);}
   };
-  const leave=()=>{
-    if(local){setLocal(null);return;}
-    store.set(storageKey,null);
+  const cancel=()=>{
     setCode(null);
     setJoin('');
     setInvited('');
     setErr(null);
     history.replaceState(null,'','#'+hash);
   };
+  const leave=()=>{
+    if(local){setLocal(null);return;}
+    forgetRoom(hash,code);
+    cancel();
+  };
   const startLocal=()=>setLocal(solo?init(cfg,{A:{name:nick.trim()||'Игрок'}},true)
     :init(cfg,{A:{name:'Игрок А'},B:{name:'Игрок Б'}}));
   if(local) return html`<${Board} st=${local} controls=${solo?['A']:['A','B']} dispatch=${a=>setLocal(st=>reduce(st,{...a,now:Date.now()}))} onExit=${leave}/>`;
   if(code && (!invited||invited===code) && dgClient){
-    return html`<${OnlineSideRoom} key=${code} path=${path} hash=${hash} code=${code} Board=${Board} onExit=${leave}/>`;
+    return html`<${OnlineSideRoom} key=${code} path=${path} hash=${hash} code=${code} Board=${Board} onExit=${leave} onCancel=${cancel}/>`;
   }
   return html`<div className="flex flex-col gap-5">
     <div className="hero text-center"><h2 className="hero-t" style=${{fontSize:'clamp(30px,6vw,52px)'}}>${title}</h2>
       <p className="muted" style=${{maxWidth:'60ch',margin:'0 auto'}}>${desc}</p></div>
     <div className="grid gap-4 md:grid-cols-2">
       <div className="panel p-5 flex flex-col gap-4"><div className="panel-h">${settingsTitle}</div>${settings({cfg,setCfg})}
-        <button className="btn gold" onClick=${startLocal}>${solo?'Играть одному':'Играть на одном экране'}</button></div>
+        ${init?html`<button className="btn gold" onClick=${startLocal}>${solo?'Играть одному':'Играть на одном экране'}</button>`:null}</div>
       <div className="panel p-5 flex flex-col gap-3"><div className="panel-h">Онлайн с другом</div>
         ${!dgClient?html`<p className="muted">Нет связи с Supabase. Обнови страницу.</p>`:null}
         ${invited?html`<div className="chip gold" style=${{whiteSpace:'normal'}}>Тебя пригласили в комнату ${invited}. Введи ник и нажми «Войти».</div>`:null}
         <input className="fld" placeholder="Твой ник" maxLength="20" value=${nick} onChange=${e=>{setNick(e.target.value);store.set('bd_nick',e.target.value);}}/>
         <button className="btn gold" disabled=${busy||!dgClient} onClick=${()=>go(true)}>Создать комнату</button>
-        <div className="flex gap-2"><input className="fld" placeholder="Код комнаты" maxLength="12" value=${join} onChange=${e=>setJoin(e.target.value)}/>
-          <button className="btn" disabled=${busy||!dgClient} onClick=${()=>go(false)}>Войти</button></div>
+        <div className="room-entry"><input className="fld" placeholder="Код комнаты" maxLength="12" value=${join} onChange=${e=>setJoin(e.target.value)}/>
+          <button className="btn" disabled=${busy||!dgClient||!validRoomCode(join.trim().toUpperCase())} onClick=${()=>go(false)}>Войти</button></div>
         ${err?html`<div className="err" role="alert">${err}</div>`:null}
       </div>
     </div>
@@ -2662,26 +2780,6 @@ const WaitPanel = ({onExit}) => html`<div className="panel p-6 text-center flex 
 // Состояние: {cfg:{budget,max}, ver, seats, phase:'lobby'|'build'|'reveal', picks:{A:[id],B:[id]}, ready:{A,B}, res:'A'|'B'|'D', score}
 // Оба собирают билд на один бюджет душ (максимум предметов задан, активных не больше 4), потом билды открываются.
 // Кто победил в настоящем матче, игроки отмечают сами; счёт копится между реваншами.
-function buCheck(ids, cfg){
-  if (!Array.isArray(ids) || !ids.length || ids.length > cfg.max || new Set(ids).size !== ids.length) return false;
-  let sum = 0, act = 0; const have = new Set();
-  for (const id of ids){
-    const it = CATALOG[id]; if (!it) return false; sum += it.price; if (it.active) act++;
-    for (const x of closureOf(id)){ if (have.has(x)) return false; }   // улучшение съедает компоненты: предмет и его компонент вместе не берутся
-    closureOf(id).forEach(x => have.add(x));
-  }
-  return sum <= cfg.budget && act <= 4;
-}
-function buInit(cfg, seats, score){ return {cfg, ver:CAT_VER, seats, phase:seats.B ? 'build' : 'lobby', picks:{}, ready:{}, score:score || {A:0, B:0}}; }
-function buReduce(st, a){
-  const s = JSON.parse(JSON.stringify(st)); s.picks = s.picks || {}; s.ready = s.ready || {}; s.score = s.score || {A:0, B:0};
-  if (a.t === 'ready' && s.phase === 'build' && (a.seat === 'A' || a.seat === 'B') && !s.ready[a.seat] && buCheck(a.ids, s.cfg)){
-    s.picks[a.seat] = a.ids; s.ready[a.seat] = true; if (s.ready.A && s.ready.B) s.phase = 'reveal';
-  } else if (a.t === 'win' && s.phase === 'reveal' && !s.res && ['A', 'B', 'D'].includes(a.w)){
-    s.res = a.w; if (a.w !== 'D') s.score[a.w] += 1;
-  } else if (a.t === 'rematch' && s.phase === 'reveal') return buInit(s.cfg, s.seats, s.score);
-  return s;
-}
 function BudgetBoard({st, controls, dispatch, onExit}){
   const {nameLang} = useContext(PrefCtx);
   const me = controls[0], cfg = st.cfg, picks = st.picks || {}, ready = st.ready || {}, sc = st.score || {A:0, B:0};
@@ -2703,7 +2801,7 @@ function BudgetBoard({st, controls, dispatch, onExit}){
   const toggle = it => setDraft(d => d.includes(it.id) ? d.filter(x => x !== it.id) : (can(it) ? d.concat(it.id) : d));
   const sum = ids => (ids || []).reduce((t, id) => t + BY_ID[id].price, 0);
   const rows = ids => (ids || []).map(id => { const it = BY_ID[id]; return html`<div key=${id} ...${tipHandlers(ui, it)} className="flex items-center gap-2"><${ItemIcon} item=${it} size=${28}/><span style=${{flex:1}}>${it.name[nameLang]}</span><span className="muted num"><${Soul} size=${9}/> ${it.price}</span></div>`; });
-  const head = html`<div className="panel p-3 flex flex-wrap items-center justify-between gap-3"><span className="muted disp" style=${{fontSize:'13px'}}>Бюджетный билд · бюджет ${cfg.budget} · до ${cfg.max} предметов</span><div className="flex gap-3">${['A', 'B'].map(x => html`<span key=${x} className="chip" style=${me === x ? {borderColor:'var(--gold2)',color:'var(--gold2)'} : null}>${nm(x)}: <b className="num">${sc[x]}</b></span>`)}</div></div>`;
+  const head = html`<div className="panel p-3 flex flex-wrap items-center justify-between gap-3"><span className="muted disp" style=${{fontSize:'13px'}}>Бюджетный билд · бюджет ${cfg.budget} · до ${cfg.max} предметов</span><div className="flex flex-wrap gap-3">${['A', 'B'].map(x => html`<span key=${x} className="chip" style=${me === x ? {borderColor:'var(--gold2)',color:'var(--gold2)'} : null}>${nm(x)}: <b className="num">${sc[x]}</b></span>`)}</div></div>`;
   if (st.phase === 'lobby') return html`<${WaitPanel} onExit=${onExit}/>`;
   if (st.phase === 'reveal'){
     const text = ['A', 'B'].map(x => nm(x) + ' (' + sum(picks[x]) + '): ' + (picks[x] || []).map(id => BY_ID[id].name[nameLang]).join(', ')).join('\n');
@@ -2713,7 +2811,7 @@ function BudgetBoard({st, controls, dispatch, onExit}){
         ${st.res ? html`<span className="chip ok">${st.res === 'D' ? 'Ничья' : 'Победил(а) ' + nm(st.res)}</span>` : (controls.length ? ['A', 'B', 'D'].map(w => html`<button key=${w} className="btn sm" onClick=${() => dispatch({t:'win', w})}>${w === 'D' ? 'Ничья' : nm(w)}</button>`) : null)}
         <button className="btn sm" onClick=${() => copyText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {})}>${copied ? 'Скопировано' : 'Копировать билды'}</button></div>
       <${MatchCmds}/>
-      <div className="flex gap-2">${controls.length ? html`<button className="btn gold" onClick=${() => dispatch({t:'rematch'})}>Новый билд</button>` : null}<button className="btn" onClick=${onExit}>Выйти</button></div></div>`;
+      <div className="match-actions">${controls.length ? html`<button className="btn gold" onClick=${() => dispatch({t:'rematch'})}>Реванш</button>` : null}<button className="btn" onClick=${onExit}>Выйти</button></div></div>`;
   }
   if (!me) return html`<div className="panel p-6 text-center">Ты наблюдатель.<div className="mt-3"><button className="btn" onClick=${onExit}>Выйти</button></div></div>`;
   if (ready[me]) return html`<div className="flex flex-col gap-4">${head}<div className="panel p-6 text-center"><div className="spin" style=${{margin:'0 auto'}}></div><p className="mt-3">Билд отправлен. Ждём соперника…</p></div></div>`;
@@ -2742,84 +2840,12 @@ function BudgetBoard({st, controls, dispatch, onExit}){
     </div>
     <div><button className="btn sm" onClick=${onExit}>Выйти</button></div></div>`;
 }
-const buInitH = withHeroInit(buInit), buReduceH = reduceH(buReduce), BudgetBoardH = withHero(BudgetBoard);
-function BudgetSupabaseShell({cfg0,settings,Board,title,desc}){
-  const invite=()=>/^#budget-([A-Za-z0-9]{4,8})$/.exec(location.hash)?.[1]?.toUpperCase()||'';
-  const [cfg,setCfg]=useState(cfg0),[nick,setNick]=useState(()=>store.get('bd_nick',''));
-  const [code,setCode]=useState(()=>invite()?null:store.get('bd_sb_budget',null)),[join,setJoin]=useState(invite);
-  const [online,setOnline]=useState(undefined),[err,setErr]=useState(null),[busy,setBusy]=useState(false);
-  const live=useRef(null),writing=useRef(false);
-  useEffect(()=>{
-    if(!code)return;
-    let dead=false,channel=null,running=false,again=false;
-    const refresh=async()=>{
-      if(dead)return;
-      if(running){again=true;return;}
-      running=true;
-      try{
-        const user=await dgUser(), next=await dgBudgetRead(code,user);
-        if(dead)return;
-        if(!live.current||!next||next.revision>=live.current.revision){live.current=next;setOnline(next);}
-        if(next&&!channel){
-          channel=dgClient.channel('budget-'+next.id+'-'+Math.random().toString(36).slice(2))
-            .on('postgres_changes',{event:'INSERT',schema:'public',table:'game_state',filter:'room_id=eq.'+next.id},refresh)
-            .on('postgres_changes',{event:'UPDATE',schema:'public',table:'game_state',filter:'room_id=eq.'+next.id},refresh)
-            .subscribe(status=>{if(status==='SUBSCRIBED')refresh();});
-        }
-      }catch(e){if(!dead){setErr(dgError(e));if(!live.current)setOnline(null);}}
-      finally{running=false;if(again&&!dead){again=false;refresh();}}
-    };
-    live.current=null;setOnline(undefined);refresh();
-    const timer=setInterval(refresh,4000);
-    return()=>{dead=true;clearInterval(timer);if(channel)dgClient.removeChannel(channel);live.current=null;};
-  },[code]);
-  const enter=async(create)=>{
-    if(writing.current)return;writing.current=true;setBusy(true);setErr(null);
-    try{
-      await dgUser();
-      const n=nick.trim()||'Игрок';
-      let c;
-      if(create){
-        for(let i=0;i<6;i++){
-          c=genCode();
-          try{await dgRpc('deadgames_budget_create',{p_code:c,p_nick:n,p_budget:cfg.budget,p_max:cfg.max,p_hm:cfg.hm,p_ver:CAT_VER});break;}
-          catch(e){if(e.code!=='23505'||i===5)throw e;c=null;}
-        }
-      }else{
-        c=join.trim().toUpperCase();
-        if(!/^[A-Z0-9]{4,8}$/.test(c))throw Error('Введи код комнаты');
-        await dgRpc('deadgames_budget_join',{p_code:c,p_nick:n,p_ver:CAT_VER});
-      }
-      if(!c)throw Error('Не удалось создать комнату');
-      store.set('bd_sb_budget',c);setCode(c);
-    }catch(e){setErr(dgError(e));}
-    finally{writing.current=false;setBusy(false);}
-  };
-  const leave=()=>{live.current=null;store.set('bd_sb_budget',null);setCode(null);setOnline(undefined);setErr(null);};
-  const dispatch=async(a)=>{
-    const r=live.current;if(!r||writing.current)return;
-    writing.current=true;setErr(null);
-    try{
-      await dgRpc('deadgames_budget_action',{p_room:r.id,p_action:crypto.randomUUID(),p_revision:r.revision,p_payload:a});
-    }catch(e){setErr(dgError(e));}
-    finally{
-      try{const next=await dgBudgetRead(code,await dgUser());if(live.current?.id===r.id&&next&&next.revision>=live.current.revision){live.current=next;setOnline(next);}}catch(e){if(live.current?.id===r.id)setErr(dgError(e));}
-      writing.current=false;
-    }
-  };
-  if(code){
-    if(online===undefined)return html`<div className="panel p-6 text-center"><div className="spin"></div><p className="muted mt-3">Подключаемся к комнате…</p><button className="btn mt-3" onClick=${leave}>Назад</button></div>`;
-    if(!online)return html`<div className="panel p-6 text-center"><p>Комната не найдена или нет связи.</p>${err?html`<pre className="err">${err}</pre>`:null}<button className="btn mt-3" onClick=${leave}>Назад</button></div>`;
-    const link=location.origin+location.pathname+'#budget-'+code;
-    return html`<div className="flex flex-col gap-4"><div className="panel p-3 flex flex-wrap items-center justify-between gap-2"><span>Комната <b className="disp" style=${{color:'var(--gold2)',letterSpacing:'.2em'}}>${code}</b></span><span className="flex gap-2"><${CopyBtn} text=${code}>Копировать код<//><${CopyBtn} text=${link}>Копировать ссылку<//></span></div>${err?html`<pre className="err">${err}</pre>`:null}<${Board} st=${online.snapshot} controls=${[online.me]} dispatch=${dispatch} onExit=${leave}/></div>`;
-  }
-  return html`<div className="flex flex-col gap-5"><div className="hero text-center"><h2 className="hero-t" style=${{fontSize:'clamp(30px,6vw,52px)'}}>${title}</h2><p className="muted" style=${{maxWidth:'60ch',margin:'0 auto'}}>${desc}</p></div><div className="grid gap-4 md:grid-cols-2"><div className="panel p-5 flex flex-col gap-4"><div className="panel-h">Настройки</div>${settings({cfg,setCfg})}</div><div className="panel p-5 flex flex-col gap-3"><div className="panel-h">Онлайн с другом</div>${invite()?html`<div className="chip gold">Тебя пригласили в комнату ${invite()}. Введи ник и нажми «Войти».</div>`:null}<input className="fld" placeholder="Твой ник" maxLength="20" value=${nick} onChange=${e=>{setNick(e.target.value);store.set('bd_nick',e.target.value);}}/><button className="btn gold" disabled=${busy||!dgClient} onClick=${()=>enter(true)}>Создать комнату</button><div className="flex gap-2"><input className="fld" placeholder="Код комнаты" maxLength="6" value=${join} onChange=${e=>setJoin(e.target.value)}/><button className="btn" disabled=${busy||!dgClient} onClick=${()=>enter(false)}>Войти</button></div>${err?html`<pre className="err">${err}</pre>`:null}</div></div></div>`;
-}
+const BudgetBoardH = withHero(BudgetBoard);
 function Budget(){
   const settings = ({cfg, setCfg}) => html`<${Fragment}>
     <div><div className="flex justify-between"><span>Бюджет душ</span><b className="disp num">${cfg.budget}</b></div><input type="range" min="3000" max="70000" step="1000" value=${cfg.budget} onChange=${e => setCfg({...cfg, budget:Number(e.target.value)})}/></div>
     <div><div className="flex justify-between"><span>Максимум предметов</span><b className="disp num">${cfg.max}</b></div><input type="range" min="4" max="12" step="1" value=${cfg.max} onChange=${e => setCfg({...cfg, max:Number(e.target.value)})}/></div><${HeroSetup} cfg=${cfg} setCfg=${setCfg}/><//>`;
-  return html`<${BudgetSupabaseShell} cfg0=${{budget:12000, max:8, hm:'same'}} path="budget" hash="budget" skey="bd_broom" title="Бюджетный билд" desc="У обоих одинаковый бюджет душ. Соберите билд втайне, потом откройте их одновременно и сыграйте матч." settings=${settings} init=${buInitH} reduce=${buReduceH} start="build" Board=${BudgetBoardH}/>`;
+  return html`<${RoomShell} cfg0=${{budget:12000, max:8, hm:'same'}} path="budget" hash="budget" title="Бюджетный билд" desc="У обоих одинаковый бюджет душ. Соберите билд втайне, потом откройте их одновременно и сыграйте матч." settings=${settings} Board=${BudgetBoardH}/>`;
 }
 
 /* ---------- Челлендж-карточки ---------- */
@@ -2877,7 +2903,7 @@ function CardsBoard({st, controls, dispatch, onExit}){
   if (st.phase === 'done'){
     const text = ['A', 'B'].map(x => nm(x) + ':\n' + g(x).map((c, i) => (i + 1) + '. ' + CA_DECK[c].t + ': ' + CA_DECK[c].d).join('\n')).join('\n\n');
     return html`<div className="flex flex-col gap-4"><div className="panel p-5 text-center"><div className="panel-h">Условия матча готовы</div><p className="muted">Играйте матч и выполняйте свои условия.</p></div>${lists}<${MatchCmds}/>
-      <div className="flex flex-wrap gap-2"><button className="btn" onClick=${() => copyText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {})}>${copied ? 'Скопировано' : 'Копировать итог'}</button>${controls.length ? html`<button className="btn gold" onClick=${() => dispatch({t:'rematch'})}>Ещё раз</button>` : null}<button className="btn" onClick=${onExit}>Выйти</button></div></div>`;
+      <div className="flex flex-wrap gap-2"><button className="btn" onClick=${() => copyText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {})}>${copied ? 'Скопировано' : 'Копировать итог'}</button>${controls.length ? html`<button className="btn gold" onClick=${() => dispatch({t:'rematch'})}>Реванш</button>` : null}<button className="btn" onClick=${onExit}>Выйти</button></div></div>`;
   }
   return html`<div className="flex flex-col gap-4">
     <div className="panel p-5 text-center flex flex-col gap-3 items-center">
@@ -3141,19 +3167,32 @@ function App(){
   const [cfg, setCfg] = useState({rounds:8, mode:'balance', order:'ramp', hm:'same'});
   const [names, setNames] = useState({A:'Игрок А', B:'Игрок Б'});
   const [route,setRoute]=useState(()=>location.hash);
+  const [roomCode,setRoomCode]=useState(()=>savedRoomCode('draft',roomInvite('draft')));
   const game=gameFromHash(route);
   useEffect(()=>{
-    const changed=()=>setRoute(location.hash);
+    const changed=()=>{
+      const next=location.hash;
+      setRoute(next);
+      if(gameFromHash(next)==='draft'){
+        const invite=roomInvite('draft',next);
+        if(invite) setLocalRun(null);
+        setRoomCode(savedRoomCode('draft',invite));
+      }
+    };
     window.addEventListener('hashchange',changed);
     return()=>window.removeEventListener('hashchange',changed);
   },[]);
-  const openGame=g=>{location.hash=g?'#'+g:'';setRoute(location.hash);};
+  const openGame=g=>{
+    const next=g?'#'+g:'';
+    if(gameFromHash(next)==='draft'){
+      const invite=roomInvite('draft',next);
+      if(invite) setLocalRun(null);
+      setRoomCode(savedRoomCode('draft',invite));
+    }
+    location.hash=next;
+    setRoute(next);
+  };
   const [localRun, setLocalRun] = useState(null);
-  const [roomCode,setRoomCode]=useState(()=>{
-    const saved=store.get('bd_sb_draft',null);
-    const invite=hashRoomD();
-    return !invite||invite===saved?saved:null;
-  });
   const dbh={status:dgClient?'ready':'off'};
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -3172,19 +3211,22 @@ function App(){
   }, []);
   useEffect(() => { loadCat(); }, []);
 
-  const leaveRoom=()=>{
-    store.set('bd_sb_draft',null);
+  const cancelRoom=()=>{
     setRoomCode(null);
     setError(null);
     history.replaceState(null,'','#draft');
     setRoute(location.hash);
+  };
+  const leaveRoom=()=>{
+    forgetRoom('draft',roomCode);
+    cancelRoom();
   };
   const enterDraft=async (code,name)=>{
     setBusy(true);
     setError(null);
     try{
       const joined=await dgDraftEnter(code,name,cfg);
-      store.set('bd_sb_draft',joined);
+      rememberRoom('draft',joined);
       setRoomCode(joined);
       history.replaceState(null,'','#draft-'+joined);
       setRoute(location.hash);
@@ -3203,7 +3245,7 @@ function App(){
   else if (game === 'cards') body = html`<${Cards}/>`;
   else if (game === 'roulette') body = html`<${Roulette}/>`;
   else if (localRun) body = html`<${LocalGame} run=${localRun} onExit=${() => setLocalRun(null)}/>`;
-  else if (roomCode && dbh.status === 'ready' && (!hashRoomD() || hashRoomD()===roomCode)) body = html`<${OnlineRoom} key=${roomCode} code=${roomCode} onLeave=${leaveRoom}/>`;
+  else if (roomCode && dbh.status === 'ready' && (!hashRoomD() || hashRoomD()===roomCode)) body = html`<${OnlineRoom} key=${roomCode} code=${roomCode} onLeave=${leaveRoom} onCancel=${cancelRoom}/>`;
   else body = html`<${Lobby} cfg=${cfg} setCfg=${setCfg} names=${names} setNames=${setNames} conn=${conn} setConn=${setConn} dbh=${dbh}
       onStartLocal=${() => setLocalRun({cfg:{...cfg}, names:{A:names.A.trim() || 'Игрок А', B:names.B.trim() || 'Игрок Б'}})}
       onCreate=${name=>enterDraft(null,name)} onJoin=${enterDraft} busy=${busy} error=${error}/>`;
