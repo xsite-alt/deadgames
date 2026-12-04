@@ -424,7 +424,7 @@ body.no-anim .rl-wheel{animation:none}
 .series-controls:not(.series-row)>*+*{margin-top:8px}
 @media(max-width:480px){.series-actions .btn,.series-controls>.btn{min-height:44px}}
 </style>
-<link rel="stylesheet" href="deadgames-redesign.css?v=20261204-pulp">
+<link rel="stylesheet" href="deadgames-redesign.css?v=20261204-match">
 </head>
 <body>
 
@@ -1028,20 +1028,33 @@ function RoomLoading({code,offline,error,loaded,onExit,retry}){
   </div>`;
 }
 
-function RoomToolbar({game,code,me,seats,onExit,lobby}){
+function RoomToolbar({game,code,me,seats,onExit,lobby,children}){
   const inviteLink=location.origin+location.pathname+'#'+game+'-'+code;
   const peer=me?seats[other(me)]:null;
+  const actions=html`<div className="room-actions">
+    <${CopyBtn} text=${inviteLink} primary=${!peer}>Копировать ссылку<//>
+    <${CopyBtn} text=${code}>Копировать код<//>
+    <button className="btn sm danger" onClick=${onExit}>Выйти</button>
+  </div>`;
+  if(lobby)return html`<section className="panel dg-room-lobby" aria-label="Управление комнатой">
+    <header className="dg-room-lobby-head">
+      <div><h2>Комната</h2><b className="dg-room-code num">${code}</b></div>
+      <span className=${cx('chip',peer&&'ok')}>${peer?'2 из 2':'1 из 2'}</span>
+    </header>
+    <ul className="dg-room-seats" aria-label="Игроки в комнате">
+      ${['A','B'].map(seat=>html`<li key=${seat} data-joined=${!!seats[seat]}>
+        <span>${seat==='A'?'Хост':'Гость'}${seat===me?' · ты':''}</span>
+        <strong>${seats[seat]?.name||(seat==='B'?'Ждём второго игрока…':'Хост подключается…')}</strong>
+      </li>`)}
+    </ul>
+    ${actions}
+    ${children?html`<div className="dg-room-start">${children}</div>`:null}
+  </section>`;
   return html`<section className="panel p-3 room-toolbar" aria-label="Управление комнатой">
     <div className="room-details"><span>Комната <b className="disp num">${code}</b></span>
-      ${lobby?html`<span className="chip">${peer?'2 / 2':'1 / 2'} игрока</span>`:null}
       <span className=${cx('chip',peer&&'ok')} role="status">${peer?'Соперник · '+peer.name:'Ждём второго игрока…'}</span>
     </div>
-    ${lobby?html`<div className="dg-room-self"><span>${seats[me]?.name||'Ты'}</span><span className="muted">${me==='A'?'Ты · хост':'Ты · гость'}</span></div>`:null}
-    <div className="room-actions">
-      <${CopyBtn} text=${inviteLink} primary=${!peer}>Копировать ссылку<//>
-      <${CopyBtn} text=${code}>Копировать код<//>
-      <button className="btn sm danger" onClick=${onExit}>Выйти</button>
-    </div>
+    ${actions}
   </section>`;
 }
 
@@ -1348,7 +1361,7 @@ function Composer({seat, round, settings, receiverName, ownedIds, haveIds, banne
               : html`<div key=${i} className="trayslot">${i + 1}</div>`;
           })}
         </div>
-        <div className="dg-tray-tools"><span className="muted num" aria-live="polite" style=${{fontSize:'12px'}}>выбрано ${sel.length} из ${HIDE_COUNT}</span>
+        <div className="dg-tray-tools"><span className="dg-tray-count num" role="status">Выбрано <b>${sel.length} из ${HIDE_COUNT}</b></span>
           <button className="btn gold" disabled=${sel.length !== HIDE_COUNT} onClick=${() => onSubmit(seat, fixed || (sel.every(id => BY_ID[id].tier === BY_ID[sel[0]].tier) ? BY_ID[sel[0]].tier : 0), sel)}>Загадать</button></div>
       </div>
       ${sel.map(id => { const w = conflictWarn(haveIds || [], id, nameLang); return w ? html`<div key=${id} className="chip gold" style=${{whiteSpace:'normal'}}>⚠ ${w}</div>` : null; })}
@@ -1461,21 +1474,23 @@ function Stage({session, d, peek}){
         onSubmit=${(seat, tier, ids) => session.hide(seat, r, tier, ids)}/>
     </div>` : null;
 
-  const heading={hide:pending.length?'Загадай три предмета':'Твои карты загаданы',pick:viewerSeats.some(canPick)?'Выбери одну карту':'Ждём выбор соперника…',recap:'Итог раунда',vote:'Спор: замена предмета',choose:'Выбор замены'}[phase];
+  const pickingNow=viewerSeats.some(canPick);
+  const heading={hide:pending.length?'Загадай три предмета':'Твои карты загаданы',pick:pickingNow?'Выбери одну карту':'Ждём выбор соперника…',recap:'Итог раунда',vote:'Спор: замена предмета',choose:'Выбор замены'}[phase];
+  const activeTurn=(phase==='hide'&&!!pending.length)||pickingNow;
   const hint=phase==='hide'?(pending.length?'Соперник выберет один предмет вслепую.':'Ждём, пока соперник закончит загадывание.')
     :phase==='pick'?(local?'Открой карту с номером, который назвал игрок.':'Выбор можно сделать одновременно с соперником.') : null;
   const firstTrio=local?'A':other(viewerSeats[0]||'A');
   return html`<div className="dg-draft-main">
-    <section className="dg-draft-turn" aria-label="Текущее действие">
+    <section className="dg-draft-turn" aria-label="Текущее действие" data-active=${activeTurn}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="panel-h" role="status">${heading}</h2>
         ${phase==='hide'&&roundTier?html`<${TierChip} tier=${roundTier}/>`:null}
       </div>
       ${hint?html`<p className="muted mt-1 text-sm">${hint}</p>`:null}
-      <div className="mt-2 flex flex-wrap gap-2">
+      ${phase==='hide'||phase==='pick'?html`<div className="dg-draft-ready">
         ${phase==='hide'?['A','B'].map(s=>html`<span key=${s} className=${cx('chip',mv(s).hide&&'ok')}>${names[s]}: ${mv(s).hide?'загадал ✓':'загадывает…'}</span>`):null}
         ${phase==='pick'?['A','B'].map(s=>html`<span key=${s} className=${cx('chip',mv(s).pick&&'ok')}>${names[s]}: ${mv(s).pick?'выбрал ✓':'ещё не выбрал'}</span>`):null}
-      </div>
+      </div>`:null}
     </section>
     ${composer}
     ${d.dispute ? html`<${DisputePanel} session=${session} d=${d}/>` : null}
@@ -1640,7 +1655,14 @@ function RoomLobby({session,code,onLeave}){
   const bIn = !!(seats.B && seats.B.uid);
   return html`<div className="wide flex flex-col gap-4">
     <header><h1 className="dg-lobby-title">Слепой драфт</h1><p className="muted">Загадывайте предметы друг другу и выбирайте карты вслепую.</p></header>
-    <div className="dg-lobby">
+    <div className="dg-lobby dg-draft-lobby">
+      <aside className="dg-room-side" aria-label="Лобби">
+        <${RoomToolbar} game="draft" code=${code} me=${mySeat} seats=${seats} onExit=${onLeave} lobby=${true}>
+          <${RoomNext} ready=${isHost&&bIn&&!session.offline} text=${isHost?(bIn?'Соперник в комнате. Можно начать.':'Отправь другу ссылку из комнаты.'):'Хост проверяет настройки и запускает матч.'}/>
+          ${isHost?html`<button className="btn gold" disabled=${!bIn||session.offline}
+            onClick=${()=>{clearTimeout(saveTimer.current);session.start(cfg);}}>К выбору героев</button>`:null}
+        <//>
+      </aside>
       <section className="panel p-5 dg-lobby-settings" aria-label="Настройки игры">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <h2 className="panel-h">Настройки игры</h2>
@@ -1648,14 +1670,6 @@ function RoomLobby({session,code,onLeave}){
         </div>
         <${SettingsPanel} cfg=${view} setCfg=${change} readOnly=${!isHost} online=${true}/>
       </section>
-      <aside className="dg-room-side" aria-label="Лобби">
-        <${RoomToolbar} game="draft" code=${code} me=${mySeat} seats=${seats} onExit=${onLeave} lobby=${true}/>
-        <div className="panel p-4 flex flex-col gap-3">
-          <${RoomNext} ready=${isHost&&bIn} text=${isHost?(bIn?'Соперник в комнате. Можно начать.':'Отправь другу ссылку из комнаты.'):'Хост проверяет настройки и запускает матч.'}/>
-          ${isHost?html`<button className="btn gold" disabled=${!bIn||session.offline}
-            onClick=${()=>{clearTimeout(saveTimer.current);session.start(cfg);}}>К выбору героев</button>`:null}
-        </div>
-      </aside>
     </div>
   </div>`;
 }
@@ -2610,9 +2624,9 @@ function SealedAuctionBid({st,item,names,me,remain,dispatch}){
   const ready=st.bidReady||{}, money=st.money[me];
   const warn=conflictWarn(st.won[me].map(w=>w.id),item.id,nameLang);
   const valid=/^[1-9][0-9]*$/.test(amount)&&Number(amount)<=money;
-  return html`<section className="panel p-4 flex flex-wrap gap-5 items-start" aria-label="Закрытая ставка">
+  return html`<section className="panel p-4 dg-auction-lot" aria-label="Закрытая ставка">
     <div style=${{width:'min(340px,100%)'}}><${ItemInfo} item=${item}/></div>
-    <div className="flex flex-col gap-3" style=${{flex:1,minWidth:'min(240px,100%)'}}>
+    <div className="dg-auction-controls">
       <h2 className="panel-h">Закрытая ставка</h2>
       <p className="muted">Ставки откроются после двух ответов${st.deadline?' или по таймеру':''}. При равенстве выигрывает ${names[st.nominator]}.</p>
       <div className="flex flex-wrap gap-2" aria-live="polite">${['A','B'].map(seat=>html`<span key=${seat} className=${cx('chip',ready[seat]&&'ok')}>${names[seat]}: ${ready[seat]?'ответ принят':'выбирает'}</span>`)}</div>
@@ -2657,25 +2671,38 @@ function AuctionBoard({st, controls, dispatch: dispatch0, onExit}){
   useEffect(() => { if (log.length > pl.current) Sfx.play('gavel'); pl.current = log.length; }, [log.length]);
   useEffect(() => { const k = bid.amount + ':' + bid.by; if (bid.amount > 0 && k !== pb.current) Sfx.play('bid'); pb.current = k; }, [bid.amount, bid.by]);
   const can = seat => controls.includes(seat);
-  const money = seat => html`<div className=${cx('panel p-3', st.turn === seat || (st.phase === 'nominate' && st.nominator === seat) ? 'active' : '')}>
-    <div className="panel-h truncate">${names[seat]}${controls.length === 1 && controls[0] === seat ? ' (ты)' : ''}</div>
-    <div className="disp num" style=${{fontSize:'28px',color:'var(--soul)'}}>${'$' + st.money[seat]}</div>
-    <div className="flex flex-wrap gap-2 mt-2">${won[seat].map((w, i) => html`<${Card} key=${i} item=${BY_ID[w.id]} size="s"/>`)}</div>
-  </div>`;
+  const money = seat => {
+    const acting=st.turn===seat||(st.phase==='nominate'&&st.nominator===seat);
+    return html`<div className=${cx('panel dg-auction-player',acting&&'active')}>
+      <div className="dg-auction-player-head">
+        <div><div className="panel-h">${names[seat]}${controls.length===1&&can(seat)?' (ты)':''}</div>
+          <span className="muted">Остаток бюджета</span></div>
+        <b className="disp num">${'$'+st.money[seat]}</b>
+      </div>
+      ${won[seat].length?html`<div className="flex flex-wrap gap-2">${won[seat].map((w,i)=>html`<${Card} key=${i} item=${BY_ID[w.id]} size="s"/>`)}</div>`:null}
+    </div>`;
+  };
   const item = st.item ? BY_ID[st.item] : null, turnSeat = st.turn, nom = st.nominator;
   const myWarn = (item && turnSeat) ? conflictWarn(won[turnSeat].map(w => w.id), item.id, nameLang) : '';
-  const mine = Math.max(0, ...controls.filter(x => x === turnSeat).map(x => st.money[x]));
+  const myTurn=(st.phase==='nominate'&&can(nom))||(st.phase==='bid'&&can(turnSeat))||(st.phase==='sealed_bid'&&!st.bidReady?.[controls[0]]);
+  const lastSale=log.at(-1);
   const bump = d => setAmt(String(Math.min(st.money[turnSeat] || 0, Math.max(Number(amt) || 0, bid.amount) + d)));
   return html`<div className="wide flex flex-col gap-4">
-    <div className="panel p-4 text-center">
-      <div className="muted disp" style=${{fontSize:'12px'}}>Чёрный аукцион${st.cfg.sealedBids?' · закрытые торги':''} · раунд ${Math.min(st.round, st.cfg.rounds)} из ${st.cfg.rounds}${remain != null ? html` · <b style=${{color:remain <= 5 ? 'var(--red)' : 'var(--gold2)',fontSize:'15px'}}>⏱ ${remain} с</b>` : ''}</div>
-      <div className="disp" style=${{fontSize:'clamp(22px,4.5vw,36px)',color:'var(--gold2)'}}>
-        ${st.phase === 'lobby' ? 'Ждём второго игрока' : st.phase === 'done' ? 'Торги закончены' : st.phase === 'nominate' ? names[nom] + ' выставляет предмет' : st.phase === 'dispute' ? 'Спор: замена предмета' : st.phase==='sealed_bid' ? 'Принимаются ставки' : 'Ставка: ' + (bid.by ? '$' + bid.amount + ' (' + names[bid.by] + ')' : 'пока нет')}
+    <header className="panel dg-auction-heading" data-active=${myTurn}>
+      <div className="dg-auction-meta">
+        <span>Чёрный аукцион · Раунд ${Math.min(st.round,st.cfg.rounds)} из ${st.cfg.rounds}</span>
+        <span className="chip">${st.cfg.sealedBids?'Закрытые торги':'Открытые торги'}</span>
+        ${remain!=null?html`<span className="chip dg-auction-timer num" data-urgent=${remain<=5}>⏱ ${remain} с</span>`:null}
       </div>
+      <h2 role="status">
+        ${st.phase === 'lobby' ? 'Ждём второго игрока' : st.phase === 'done' ? 'Торги закончены' : st.phase === 'nominate' ? names[nom] + ' выставляет предмет' : st.phase === 'dispute' ? 'Спор: замена предмета' : st.phase==='sealed_bid' ? 'Принимаются ставки' : bid.by ? 'Текущая ставка $'+bid.amount+' · '+names[bid.by] : 'Ставок пока нет'}
+      </h2>
+      ${lastSale?html`<p className="dg-auction-sale"><span className="muted">Последняя сделка</span>
+        ${BY_ID[lastSale.id]?.name[nameLang]} · <strong>${names[lastSale.winner]} · $${lastSale.price}</strong></p>`:null}
       ${st.phase !== 'done' && controls.length === 2 ? html`<div className="mt-2"><button className="btn sm danger" onClick=${() => sure ? onExit() : setSure(true)}>${sure ? 'Точно выйти?' : 'Выйти'}</button></div>` : null}
       ${st.phase === 'done' ? html`<div className="muted mt-1">Предметы куплены. Удачи в бою!</div><${MatchCmds}/><div className="mt-3 flex justify-center gap-2">${!st.series?html`<button className="btn gold" onClick=${() => dispatch({t:'rematch'})}>Реванш</button>`:null}<button className="btn" onClick=${onExit}>Выйти</button></div>` : null}
-    </div>
-    <div className="grid gap-4 md:grid-cols-2">${money('A')}${money('B')}</div>
+    </header>
+    <section className="dg-auction-players" aria-label="Бюджеты игроков">${money('A')}${money('B')}</section>
     ${st.phase === 'dispute' ? html`<${AuDispute} st=${st} names=${names} controls=${controls} dispatch=${dispatch}/>` : null}
     ${st.rep && st.rep.length && st.phase !== 'dispute' ? html`<${AuRepl} rep=${st.rep} names=${names}/>` : null}
     ${st.phase === 'nominate' ? html`<div className="panel p-4">
@@ -2686,14 +2713,14 @@ function AuctionBoard({st, controls, dispatch: dispatch0, onExit}){
         : html`<div className="muted">Ждём, пока ${names[nom]} выберет предмет…</div>`}
     </div>` : null}
     ${st.phase==='sealed_bid'&&item ? html`<${SealedAuctionBid} key=${st.match+'-'+st.round} st=${st} item=${item} names=${names} me=${controls[0]} remain=${remain} dispatch=${dispatch}/>` : null}
-    ${st.phase === 'bid' && item ? html`<div className="panel p-4 flex flex-wrap gap-5 items-start">
+    ${st.phase === 'bid' && item ? html`<section className="panel p-4 dg-auction-lot" aria-label="Открытая ставка">
       <div style=${{width:'min(340px,100%)'}}><${ItemInfo} item=${item}/></div>
-      <div className="flex flex-col gap-3" style=${{flex:1,minWidth:'min(240px,100%)'}}>
+      <div className="dg-auction-controls">
         <div className="panel-h">${can(turnSeat) ? 'Твой ход: ' : 'Ход: '}${names[turnSeat]}</div>
         <div className="muted" style=${{fontSize:'13px'}}>${bid.by ? 'Текущая ставка $' + bid.amount + ' от ' + names[bid.by] + '. Перебей или спасуй.' : 'Ставок ещё нет. Если ' + names[turnSeat] + ' спасует, предмет достанется ' + names[nom] + ' бесплатно.'}</div>
         ${can(turnSeat) && myWarn ? html`<div className="chip gold" style=${{whiteSpace:'normal'}}>⚠ ${myWarn} Спор начнётся, если ты выиграешь этот предмет.</div>` : null}
         ${can(turnSeat) ? html`<div className="flex flex-wrap items-center gap-2">
-          <input className="fld num" type="number" min=${bid.amount + 1} max=${st.money[turnSeat]} style=${{width:'120px'}} value=${amt} onChange=${e => setAmt(e.target.value)}/>
+          <input className="fld num" type="number" aria-label="Сумма ставки" min=${bid.amount + 1} max=${st.money[turnSeat]} style=${{width:'120px'}} value=${amt} onChange=${e => setAmt(e.target.value)}/>
           ${[1, 5, 10].map(d => html`<button key=${d} className="btn sm" onClick=${() => bump(d)}>+${d}</button>`)}
           <button className="btn sm" onClick=${() => setAmt(String(st.money[turnSeat]))}>Ва-банк</button>
         </div>
@@ -2702,11 +2729,11 @@ function AuctionBoard({st, controls, dispatch: dispatch0, onExit}){
           <button className=${cx('btn danger', sureP && 'gold')} onClick=${() => sureP ? dispatch({t:'pass', seat:turnSeat}) : setSureP(true)}>${sureP ? 'Точно пас?' : 'Пас'}</button>
         </div>` : null}
       </div>
-    </div>` : null}
-    ${log.length ? html`<div className="panel p-4"><div className="panel-h mb-2">Ход торгов</div>
+    </section>` : null}
+    ${log.length ? html`<section className="panel p-4 dg-auction-history" aria-label="Ход торгов"><h2 className="panel-h mb-2">Ход торгов</h2>
       <div className="overflow-x-auto"><table className="rt"><thead><tr><th>Раунд</th><th>Предмет</th><th>Достался</th><th>Цена</th></tr></thead><tbody>
         ${log.map((l, i) => html`<tr key=${i}><td className="num">${l.round}</td><td><span className="inl"><${ItemIcon} item=${BY_ID[l.id]} size=${22}/>${BY_ID[l.id].name[nameLang]}</span></td><td>${names[l.winner]}${l.from ? html` <span className="muted">(замена «${BY_ID[l.from].name[nameLang]}»)</span>` : ''}</td><td className="num">${'$' + l.price}${l.offers ? html`<div className="muted" style=${{fontSize:'12px'}}>${['A','B'].map(seat=>html`<div key=${seat}>${names[seat]}: ${l.offers[seat] ? '$'+l.offers[seat] : 'пас'}</div>`)}</div>` : null}</td></tr>`)}
-      </tbody></table></div></div>` : null}
+      </tbody></table></div></section>` : null}
   </div>`;
 }
 const auInitH = withHeroInit(auInit), auReduceH = reduceH(auReduce), AuctionBoardH = withHero(AuctionBoard);
@@ -2893,13 +2920,17 @@ function OnlineSideRoom({path,hash,code,Board,onExit,onCancel}){
   if(!current) return html`<${RoomLoading} code=${code} loaded=${current!==undefined} offline=${offline}
     error=${error} retry=${retry} onExit=${current===null?onExit:onCancel}/>`;
   const st=current.snapshot, next=sideNext(path,st,current.me);
+  const lobby=st.phase==='lobby';
+  const status=next?html`<${RoomNext} text=${next[0]} ready=${next[1]&&!offline}/>`:null;
   return html`<div className="flex flex-col gap-4">
-    <${RoomToolbar} game=${hash} code=${code} me=${current.me} seats=${st.seats} onExit=${onExit} lobby=${st.phase==='lobby'}/>
+    <${RoomToolbar} game=${hash} code=${code} me=${current.me} seats=${st.seats} onExit=${onExit} lobby=${lobby}>
+      ${lobby?status:null}
+    <//>
     <${RoomNotices} offline=${offline} error=${error} wErr=${wErr} clearErr=${clearErr} retry=${retry}/>
-    ${next?html`<${RoomNext} text=${next[0]} ready=${next[1]&&!offline}/>`:null}
+    ${!lobby?status:null}
     <${SeriesPanel} series=${st.series} seats=${st.seats} me=${current.me}
       automatic=${path==='guess'} offline=${offline} dispatch=${dispatch}/>
-    ${st.phase!=='lobby'?html`<${Board} st=${st} controls=${[current.me]} dispatch=${a=>dispatch({...a,match:st.match})} onExit=${onExit}/>`:null}
+    ${!lobby?html`<${Board} st=${st} controls=${[current.me]} dispatch=${a=>dispatch({...a,match:st.match})} onExit=${onExit}/>`:null}
   </div>`;
 }
 
@@ -3027,7 +3058,12 @@ function BudgetBoard({st, controls, dispatch, onExit}){
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="panel p-4 flex flex-col gap-3 lg:order-2 lg:sticky lg:top-2 self-start">
         <div className="panel-h">Твой билд</div>
-        <div className="flex flex-wrap gap-2"><span className="chip gold num">Осталось <${Soul}/> ${left}</span><span className="chip">${draft.length} из ${cfg.max}</span><span className="chip">Активных ${acts} из 4</span></div>
+        <div className="dg-budget-spending">
+          <div><span className="muted">Осталось душ</span><strong className="disp num"><${Soul}/> ${left}</strong></div>
+          <progress aria-label="Потрачено душ" value=${spent} max=${cfg.budget}></progress>
+          <span className="muted num">Потрачено ${spent} из ${cfg.budget}</span>
+        </div>
+        <div className="flex flex-wrap gap-2"><span className="chip">Предметов ${draft.length} из ${cfg.max}</span><span className="chip">Активных ${acts} из 4</span></div>
         <div className="flex flex-wrap gap-2">${Array.from({length:cfg.max}, (_, i) => items[i]
           ? html`<${Card} key=${items[i].id} item=${items[i]} size="s" onClick=${() => toggle(items[i])}/>`
           : html`<div key=${'e' + i} className="trayslot" style=${{width:'78px'}}>${i + 1}</div>`)}</div>
@@ -3049,10 +3085,31 @@ function BudgetBoard({st, controls, dispatch, onExit}){
     <div><button className="btn sm" onClick=${onExit}>Выйти</button></div></div>`;
 }
 const BudgetBoardH = withHero(BudgetBoard);
+const BUILD_BUDGET_STEP = TIER_PRICE[1];
+const BUILD_BUDGET_MIN = TIER_PRICE[3];
+const BUILD_BUDGET_MAX = 69600;
 function Budget(){
-  const settings = ({cfg, setCfg}) => html`<${Fragment}>
-    <div><div className="flex justify-between"><span>Бюджет душ</span><b className="disp num">${cfg.budget}</b></div><input type="range" min="3000" max="70000" step="1000" value=${cfg.budget} onChange=${e => setCfg({...cfg, budget:Number(e.target.value)})}/></div>
-    <div><div className="flex justify-between"><span>Максимум предметов</span><b className="disp num">${cfg.max}</b></div><input type="range" min="4" max="12" step="1" value=${cfg.max} onChange=${e => setCfg({...cfg, max:Number(e.target.value)})}/></div><${HeroSetup} cfg=${cfg} setCfg=${setCfg}/><//>`;
+  const settings = ({cfg, setCfg}) => {
+    const setBudget=budget=>setCfg(prev=>({...prev,budget}));
+    return html`<${Fragment}>
+      <div className="dg-budget-setting">
+        <label className="panel-h" htmlFor="build-budget">Бюджет душ на игрока</label>
+        <div className="dg-budget-stepper">
+          <button className="btn" type="button" aria-label="Уменьшить бюджет на 800" disabled=${cfg.budget<=BUILD_BUDGET_MIN}
+            onClick=${()=>setBudget(cfg.budget-BUILD_BUDGET_STEP)}>−800</button>
+          <output className="disp num" htmlFor="build-budget"><${Soul}/> ${cfg.budget}</output>
+          <button className="btn" type="button" aria-label="Увеличить бюджет на 800" disabled=${cfg.budget>=BUILD_BUDGET_MAX}
+            onClick=${()=>setBudget(cfg.budget+BUILD_BUDGET_STEP)}>+800</button>
+        </div>
+        <input id="build-budget" type="range" min=${BUILD_BUDGET_MIN} max=${BUILD_BUDGET_MAX} step=${BUILD_BUDGET_STEP}
+          value=${cfg.budget} onInput=${e=>setBudget(e.currentTarget.valueAsNumber)}/>
+        <div className="dg-budget-limits muted"><span>${BUILD_BUDGET_MIN}</span><span>Шаг ${BUILD_BUDGET_STEP}</span><span>${BUILD_BUDGET_MAX}</span></div>
+      </div>
+      <div><div className="flex justify-between"><label htmlFor="build-max">Максимум предметов</label><b className="disp num">${cfg.max}</b></div>
+        <input id="build-max" type="range" min="4" max="12" step="1" value=${cfg.max} onChange=${e=>setCfg({...cfg,max:Number(e.target.value)})}/></div>
+      <${HeroSetup} cfg=${cfg} setCfg=${setCfg}/>
+    <//>`;
+  };
   return html`<${RoomShell} cfg0=${{budget:12000, max:8, hm:'same'}} path="budget" hash="budget" title="Бюджетный билд" desc="У обоих одинаковый бюджет душ. Соберите билд втайне, потом откройте их одновременно и сыграйте матч." settings=${settings} Board=${BudgetBoardH}/>`;
 }
 
