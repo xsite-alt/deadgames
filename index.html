@@ -340,17 +340,6 @@ button.seg-b{transition:background .2s,color .2s}
 .hprev{position:sticky;top:10px;width:160px;flex:none;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
 .hprev .hf{width:136px}
 .hn2{font-family:var(--f-head);font-weight:800;font-size:22px;line-height:1.1;color:var(--gold2);text-shadow:0 2px 0 #000}
-.hrev{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:22px}
-.hside{width:150px;text-align:center;display:flex;flex-direction:column;gap:8px;animation:rise .6s cubic-bezier(.2,.8,.2,1) backwards}
-.hside.a .hf{background:linear-gradient(160deg,#ffb55a,#a85a10)}.hside.b .hf{background:linear-gradient(160deg,#8cc8ee,#2a6a96)}
-.hside.win .hf{background:linear-gradient(160deg,var(--btn3),var(--gold2))}
-.hside.win{filter:drop-shadow(0 0 18px rgba(var(--acc),.9))}
-.hvs{font:800 38px var(--f-head);color:var(--gold2);text-shadow:0 3px 0 #000;animation:popIn .5s .3s backwards}
-.hwheel-w{position:relative;width:130px;height:130px;flex:none}
-.hwheel-p{position:absolute;left:50%;top:-12px;transform:translateX(-50%);border:9px solid transparent;border-top:17px solid var(--gold2);z-index:2}
-.hwheel{width:100%;height:100%;border-radius:50%;border:4px solid var(--gold);background:conic-gradient(#e58a1f 0 180deg,#5aa8d6 180deg 360deg);transform:rotate(var(--end));animation:wspin 3s cubic-bezier(.15,.7,.2,1);box-shadow:0 0 26px rgba(var(--acc),.4)}
-.hfin{font-family:var(--f-display);letter-spacing:.08em;text-transform:uppercase;font-size:18px;color:var(--gold2);text-align:center}
-.hlate{animation:popIn .55s 3.1s backwards}
 .hmini{width:22px;height:22px;border-radius:50%;object-fit:cover;border:1px solid var(--gold)}
 .hchip{padding:2px 12px 2px 4px}
 @media (prefers-reduced-motion:reduce){.card-inner,.card,.slot.new,.spin{transition:none;animation:none}}
@@ -424,7 +413,7 @@ body.no-anim .rl-wheel{animation:none}
 .series-controls:not(.series-row)>*+*{margin-top:8px}
 @media(max-width:480px){.series-actions .btn,.series-controls>.btn{min-height:44px}}
 </style>
-<link rel="stylesheet" href="deadgames-redesign.css?v=20261204-rooms">
+<link rel="stylesheet" href="deadgames-redesign.css?v=20261204-matchmaking-presets">
 </head>
 <body>
 
@@ -436,7 +425,7 @@ body.no-anim .rl-wheel{animation:none}
 <script src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.umd.js"></script>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.89.0/dist/umd/supabase.js"></script>
-<script src="deadgames-supabase.js?v=20261204-rooms"></script>
+<script src="deadgames-supabase.js?v=20261204-budget-exact"></script>
 <script id="logic">
 /* ======================= КАТАЛОГ ПРЕДМЕТОВ (динамическая загрузка) =======================
    Хардкода нет: при старте качаем предметы из Deadlock Assets API (сообщество датамайнеров) на английском и русском,
@@ -762,10 +751,11 @@ function Soul({size = 12}){
   return html`<svg className="soul-i" width=${size} height=${size} viewBox="0 0 12 12" aria-hidden="true"><path d="M6 .5 11 6 6 11.5 1 6z" fill="currentColor"/><path d="M6 3.2 8.8 6 6 8.8 3.2 6z" fill="#141311" opacity=".55"/></svg>`;
 }
 function ItemIcon({item, size}){
+  const {nameLang} = useContext(PrefCtx);
   const [bad, setBad] = useState(false);
   useEffect(() => setBad(false), [item.image]);
   const st = size ? {width:size + 'px', height:size + 'px'} : null;
-  if (!item.image || bad) return html`<span className="mono" data-l=${(item.name.en || '?').charAt(0)} style=${size ? {width:(size * .6) + 'px'} : null}></span>`;
+  if (!item.image || bad) return html`<span className="mono" data-l=${(item.name[nameLang] || item.name.en || '?').charAt(0)} style=${size ? {width:(size * .6) + 'px'} : null}></span>`;
   return html`<img className="ico" src=${item.image} alt="" loading="lazy" referrerPolicy="no-referrer" onError=${() => setBad(true)} style=${st}/>`;
 }
 // Текст описания: жирные слова из игры (highlight), серые пометки (diminish), без svg и картинок.
@@ -1083,6 +1073,21 @@ function RoomCodeEntry({code,setCode,onJoin,disabled}){
 }
 
 function RoomNext({text,ready}){
+  const {turnSound}=useContext(PrefCtx);
+  useEffect(()=>{
+    if(!text||!ready)return;
+    const originalTitle=document.title;
+    const updateTitle=()=>{document.title=document.hidden?'Твой ход · Deadlock Minigames':originalTitle;};
+    updateTitle();
+    document.addEventListener('visibilitychange',updateTitle);
+    if(turnSound)Sfx.play('bid');
+    const reminder=turnSound?setTimeout(()=>Sfx.play('tick'),20000):null;
+    return()=>{
+      clearTimeout(reminder);
+      document.removeEventListener('visibilitychange',updateTitle);
+      document.title=originalTitle;
+    };
+  },[text,ready,turnSound]);
   return text?html`<p className="muted room-next" role="status" data-ready=${!!ready}>${text}</p>`:null;
 }
 
@@ -1130,9 +1135,30 @@ function RoomSettingsButton({title,cfg,series,settings,onlineSettings,dispatch,o
 }
 
 /* ---------- настройки лобби ---------- */
+function RulePresets({cfg,setCfg,presets}){
+  return html`<div className="dg-rule-presets">
+    <h3 className="panel-h">Готовые правила</h3>
+    <div className="flex flex-wrap gap-2 mt-2">${presets.map(({name,description,values})=>{
+      const active=Object.entries(values).every(([key,value])=>cfg[key]===value);
+      return html`<button key=${name} type="button" className=${cx('btn','dg-rule-preset',active&&'gold')}
+        aria-pressed=${active} onClick=${()=>setCfg({...cfg,...values})}>
+        <strong>${name}</strong><span>${description}</span>
+      </button>`;
+    })}</div>
+  </div>`;
+}
+const DRAFT_PRESETS=[
+  {name:'Быстрый драфт',description:'4 раунда · баланс · тиры по порядку',values:{rounds:4,mode:'balance',order:'ramp',itemBans:false}},
+  {name:'Вечер хаоса',description:'8 раундов · любые тиры',values:{rounds:8,mode:'chaos',itemBans:false}}
+];
+const AUCTION_PRESETS=[
+  {name:'Быстрый аукцион',description:'4 лота · $80 · 15 секунд',values:{rounds:4,budget:80,timer:15}},
+  {name:'Длинные торги',description:'12 лотов · $200 · 30 секунд',values:{rounds:12,budget:200,timer:30}}
+];
 function SettingsPanel({cfg, setCfg, readOnly, online}){
   const seq = Array.from({length:cfg.rounds}, (_, i) => tierForRound(cfg, i + 1));
   return html`<div className="dg-config-fields">
+    ${!readOnly?html`<${RulePresets} cfg=${cfg} setCfg=${setCfg} presets=${DRAFT_PRESETS}/>`:null}
     <div>
       <div className="flex items-baseline justify-between">
         <label className="panel-h" htmlFor="rounds">Количество раундов</label>
@@ -1686,6 +1712,7 @@ function GameView({session, onExit, onRematch}){
         ${steps.map((s, i) => html`<div key=${s[0]} aria-current=${i===idx?'step':undefined} className=${cx('step', i === idx && 'on', i < idx && 'done')}>${s[1]}</div>`)}
       </div>
     </header>
+    ${!local&&(hideAct(viewerSeats[0])||pickingNow(viewerSeats[0]))?html`<${RoomNext} ready=${!session.offline} text=${hideAct(viewerSeats[0])?'Загадай три предмета.':'Выбери одну карту.'}/>`:null}
     <div className="dg-draft-grid">
       <${Stage} session=${session} d=${d} peek=${peek}/>
       <aside className="panel dg-draft-inventories" aria-label="Инвентарь">
@@ -1750,20 +1777,28 @@ function RoomLobby({session,code,onLeave}){
 }
 
 function draftNext(s){
-  if(s.meta.status==='heroes')return s.hero?.[s.mySeat]?['Твой выбор героя принят.']:['Твой следующий шаг — выбрать героя.',true];
+  if(s.meta.status==='heroes'&&!(s.hero?.A&&s.hero?.B))return s.hero?.[s.mySeat]?['Твой выбор героя принят.']:['Твой следующий шаг — выбрать героя.',true];
   return null;
 }
 function OnlineRoom({code,onLeave,onCancel}){
   const s=useOnlineSession(code);
+  const [revealed,setRevealed]=useState(null), reachedHeroes=useRef(null);
   if(!s.meta) return html`<${RoomLoading} code=${code} loaded=${s.loaded} offline=${s.offline}
     error=${s.error} retry=${s.retry} onExit=${s.loaded?onLeave:onCancel}/>`;
   const next=draftNext(s);
   const lobby=s.meta.status==='lobby';
+  const picking=s.meta.status==='heroes';
+  if(picking)reachedHeroes.current=s.meta.seed;
+  const finishing=s.meta.status==='playing'&&reachedHeroes.current===s.meta.seed&&revealed!==s.meta.seed&&s.hero?.A&&s.hero?.B;
+  const finishReveal=()=>{
+    setRevealed(s.meta.seed);
+    if(picking)s.begin();
+  };
   const replay=s.board?.phase==='done'&&(!s.series||!!s.series.result);
   const canConfigure=s.meta.status==='heroes'&&!s.hero?.A&&!s.hero?.B;
   const draftSettings=({cfg,setCfg})=>html`<${SettingsPanel} cfg=${cfg} setCfg=${setCfg} online=${true}/>`;
   const view=lobby?html`<${RoomLobby} session=${s} code=${code} onLeave=${onLeave}/>`
-    :s.meta.status==='heroes'?html`<${DraftHeroes} session=${s}/>`
+    :picking||finishing?html`<${DraftHeroes} key=${s.meta.seed} session=${s} onContinue=${finishReveal}/>`
     :html`<${GameView} session=${s} onExit=${onLeave} onRematch=${s.rematch}/>`;
   return html`<div className="flex flex-col gap-3">
     ${!lobby?html`<${RoomToolbar} game="draft" code=${code} me=${s.mySeat} seats=${s.seats} onExit=${onLeave}/>`:null}
@@ -1937,7 +1972,7 @@ const GEN_TRACKS = [
 ];
 const YT_TRACK = {id:'yt', name:'Саундтрек Deadlock', yt:'PLk-l3guipFR5uDKFKGSV1nSubOWLIslor'};
 const ALL_TRACKS = [YT_TRACK].concat(GEN_TRACKS, FILE_TRACKS);
-const PREF_DEF = {nameLang:'en', descLang:'ru', musicOn:false, vol:.35, track:'yt', anim:true, sfx:true, theme:'gold'};
+const PREF_DEF = {nameLang:'en', descLang:'ru', musicOn:false, vol:.35, track:'yt', anim:true, sfx:true, turnSound:false, theme:'gold'};
 const Music = (() => {
   let ctx = null, master = null, timer = null, cur = null, vol = .35, step = 0, next = 0, audio = null, yt = null, ytWait = false;
   const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
@@ -2002,7 +2037,14 @@ const Music = (() => {
   };
 })();
 
-function RulesModal({onClose,onOpen}){
+const GUIDE_STEPS=[
+  ['Выбери режим','В «Угадай предмет» можно играть одному. Для партии с другом выбери режим и создай комнату.'],
+  ['Пригласи друга','Скопируй ссылку из комнаты. Друг открывает её, вводит ник и нажимает «Войти».'],
+  ['Следи за ходом','Подсказка над полем показывает, что делать дальше. В настройках звука можно включить сигнал хода и напоминание.'],
+  ['Вернись после перезагрузки','Если вкладка закрылась, открой ту же ссылку или нажми «Вернуться в матч» на главной в том же браузере.']
+];
+function RulesModal({onClose,onOpen,guide=false}){
+  const [step,setStep]=useState(0);
   const close=useRef(null);
   useEffect(() => {
     const opener=document.activeElement;
@@ -2011,6 +2053,16 @@ function RulesModal({onClose,onOpen}){
     window.addEventListener('keydown',key);
     return()=>{window.removeEventListener('keydown',key);opener?.focus();};
   },[]);
+  if(guide)return html`<div className="modal-bg" onClick=${onClose}>
+    <section className="panel p-5 flex flex-col gap-4" style=${{width:'min(480px,100%)'}} onClick=${e=>e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Обучение">
+      <div className="flex justify-between gap-2"><span className="chip">Шаг ${step+1} из ${GUIDE_STEPS.length}</span><button ref=${close} className="btn sm" onClick=${onClose}>Закрыть</button></div>
+      <div aria-live="polite"><h2 className="panel-h">${GUIDE_STEPS[step][0]}</h2><p className="muted mt-2">${GUIDE_STEPS[step][1]}</p></div>
+      <div className="flex flex-wrap gap-2">
+        <button className="btn sm" disabled=${step===0} onClick=${()=>setStep(step-1)}>Назад</button>
+        <button className="btn gold" onClick=${step===GUIDE_STEPS.length-1?onClose:()=>setStep(step+1)}>${step===GUIDE_STEPS.length-1?'Готово':'Дальше'}</button>
+      </div>
+    </section>
+  </div>`;
   const md = t => t.split(/\*\*(.+?)\*\*/g).map((x, i) => i % 2 ? html`<b key=${i}>${x}</b>` : x);
   const H = t => html`<div className="panel-h mt-4 mb-1" style=${{fontSize:'17px'}}>${t}</div>`;
   const L = items => html`<ul className="rules-l">${items.map((x, i) => html`<li key=${i}>${md(x)}</li>`)}</ul>`;
@@ -2047,7 +2099,7 @@ function RulesModal({onClose,onOpen}){
 function GearIcon(){
   return html`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><circle cx="12" cy="12" r="7.5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"/></svg>`;
 }
-function SettingsModal({prefs, setPrefs, onClose}){
+function SettingsModal({prefs, setPrefs, onClose, onGuide}){
   const [section,setSection]=useState('appearance');
   const dialog=useRef(null);
   const close=useRef(null);
@@ -2105,12 +2157,13 @@ function SettingsModal({prefs, setPrefs, onClose}){
         <div className="set-row"><label htmlFor="dg-volume" className="set-l">Громкость</label>
           <input id="dg-volume" type="range" min="0" max="1" step="0.05" value=${prefs.vol} onChange=${e=>set({vol:Number(e.target.value)})}/></div>
         <div className="set-row"><span className="set-l">Звуки игры</span><${Seg} value=${prefs.sfx!==false} options=${onoff} onChange=${v=>set({sfx:v})}/></div>
+        <div className="set-row"><span className="set-l">Сигнал хода и напоминание</span><${Seg} value=${prefs.turnSound} options=${onoff} onChange=${v=>{if(v)Sfx.play('bid');set({turnSound:v});}}/></div>
       </section>`:null}
       ${section==='language'?html`<section className="dg-settings-content" aria-label="Настройки языка">
         <div className="set-row"><span className="set-l">Названия предметов</span><${Seg} value=${prefs.nameLang} options=${lang} onChange=${v=>set({nameLang:v})}/></div>
         <div className="set-row"><span className="set-l">Описания предметов</span><${Seg} value=${prefs.descLang} options=${lang} onChange=${v=>set({descLang:v})}/></div>
       </section>`:null}
-      <div className="dg-settings-footer"><button className="btn sm danger" onClick=${()=>setPrefs({...PREF_DEF})}>Сбросить настройки</button></div>
+      <div className="dg-settings-footer"><button className="btn sm" onClick=${onGuide}>Пройти обучение</button><button className="btn sm danger" onClick=${()=>setPrefs({...PREF_DEF})}>Сбросить настройки</button></div>
     </div>
   </div>`;
 }
@@ -2127,7 +2180,7 @@ const FAQ = [
   ['Как выбирается герой?', 'Перед игрой открывается окно выбора героя. Хост решает, один герой на двоих или у каждого свой, и каждый выбирает героя сам. Если нужен один герой, а выбор разный, решает рулетка 50/50. На правила герой не влияет, он только показывается.'],
   ['Как считается результат?', 'В «Угадай предмет» победителя определяют очки. В остальных режимах вы играете бой в Deadlock. В серии до двух побед оба отмечают результат боя на сайте.'],
   ['Что значат «Усиление», «Активное» и «Спор»?', 'Всё как в игре. Активных предметов можно взять не больше четырёх, остальные активные закрываются (подпись «Активное»). «Усиление» усиливает выбранное тобой умение (ультимейт усилить нельзя). Если выпало улучшение уже купленного предмета, исходный «съедается» и заменяется предметом того же тира и типа (метка «Спор»). Как его подобрать, игроки решают голосованием, при разных голосах решает рулетка 50/50.'],
-  ['Как найти сборку в игре?', 'В разделе «Сборки героев» нажми на героя, открой сборку, скопируй её ID кнопкой «Копировать» и вставь в игре. Внутри сборки есть предметы по этапам и порядок прокачки умений. «Поделиться ссылкой» даёт ссылку на нужную сборку. Если сборке больше трёх месяцев, возможно, она уже не актуальна после патчей.'],
+  ['Как найти сборку в игре?', 'В разделе «Сборки героев» нажми на героя, открой сборку, скопируй её код кнопкой «Копировать» и вставь в игре. Внутри сборки есть предметы по этапам и порядок прокачки умений. «Поделиться ссылкой» даёт ссылку на нужную сборку. Если сборке больше трёх месяцев, возможно, она уже не актуальна после патчей.'],
   ['Описание не совпадает с игрой или предметы не грузятся. Что делать?', 'Данные берутся из сообщества Deadlock API и могут отставать от патчей, поэтому часть описаний может быть неточной. Если предметы не загружаются, обнови страницу или зайди чуть позже: тогда сайт использует сохранённую копию каталога, если она есть.'],
   ['Как поменять язык, тему или включить музыку?', 'Нажми на шестерёнку справа вверху. Там же выбирается язык названий и описаний (по умолчанию названия на английском, описания на русском), цветовая тема, звуки и анимации.'],
   ['Это официальный проект Valve?', 'Нет. Это неофициальный фанатский проект, он никак не связан с Valve Corporation и не одобрен ею.']
@@ -2176,7 +2229,7 @@ function heroResolve(mode, pick, seed){
   const coin = hash32(String(seed) + ':hero') % 2, w = coin ? pick.B : pick.A;   // coin 1 = выпал выбор Игрока Б
   return {A:w, B:w, coin};
 }
-const heroMs = c => (c === 0 || c === 1) ? 5800 : 3800;   // сколько показываем открытие выбора
+const HERO_SPIN_MS = 2350, HERO_RESULT_MS = 1800;
 function heroReduce(st, a){
   const h = st && st.hero;
   if (!h || h.done || !['A', 'B'].includes(a.seat) || typeof a.key !== 'string' || !a.key || a.key.length > 40) return st;
@@ -2224,40 +2277,81 @@ function HeroChips({s}){
   const one = (k, pre) => { const h = heroOf(heroes, k); return html`<span className="chip hchip">${h.img ? html`<img className="hmini" src=${h.img} alt="" referrerPolicy="no-referrer"/>` : html`<span style=${{width:'8px'}}></span>`}${pre}${h.name[nameLang] || k}</span>`; };
   return s.hm === 'same' ? one(s.hA, 'Герой: ') : html`<${Fragment}>${one(s.hA, 'А: ')}${one(s.hB, 'Б: ')}<//>`;
 }
+function HeroReveal({mode,picks,result,names,onContinue}){
+  const draw=mode==='same'&&picks.A.hero.key!==picks.B.hero.key;
+  const {anim}=useContext(PrefCtx);
+  const [settled,setSettled]=useState(()=>!draw||anim===false||matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const advance=useRef(onContinue);
+  advance.current=onContinue;
+  const canAdvance=!!onContinue;
+  useEffect(()=>{
+    if(settled)return;
+    if(anim===false){setSettled(true);return;}
+    const timer=setTimeout(()=>setSettled(true),HERO_SPIN_MS);
+    return()=>clearTimeout(timer);
+  },[settled,anim]);
+  useEffect(()=>{
+    if(!settled||!canAdvance)return;
+    const timer=setTimeout(()=>advance.current?.(),HERO_RESULT_MS);
+    return()=>clearTimeout(timer);
+  },[settled,canAdvance]);
+
+  const winner=result.A===picks.B.hero.key?'B':'A';
+  const candidate=seat=>html`<div className="dg-draw-candidate" data-seat=${seat} data-winner=${settled&&draw&&winner===seat}>
+    <${HeroFace} h=${picks[seat].hero}/><strong>${picks[seat].name}</strong><span>${names[seat]}</span>
+  </div>`;
+  if(!draw)return html`<div className="panel dg-draw">
+    <div className="dg-draw-pair">${candidate('A')}${mode==='diff'?candidate('B'):null}</div>
+    <p className="dg-draw-caption" role="status">${mode==='diff'?'Каждый играет за своего героя':'Выбор совпал. Играем за героя «'+picks.A.name+'».'}</p>
+    ${onContinue?html`<button className="btn gold" onClick=${onContinue}>Продолжить</button>`:null}
+  </div>`;
+  return html`<div className="panel dg-draw" data-settled=${settled}>
+    <div className="dg-draw-duel">
+      ${candidate('A')}
+      <div className="dg-draw-wheel" aria-hidden="true">
+        <div className="dg-draw-arrow"></div>
+        <div className="dg-draw-disc" style=${{'--draw-angle':(1800+(winner==='A'?270:90))+'deg','--draw-time':HERO_SPIN_MS+'ms'}}></div>
+        <span className="dg-draw-center">50/50</span>
+      </div>
+      ${candidate('B')}
+    </div>
+    <div className="dg-draw-caption" role="status" aria-live="polite">
+      ${settled?html`<span>Общий герой</span><strong>${picks[winner].name}</strong>`:html`<span>Рулетка 50/50</span><strong>Определяем общего героя…</strong>`}
+    </div>
+    ${onContinue?settled?html`<button className="btn gold" onClick=${onContinue}>Продолжить</button>`
+      :html`<button className="btn sm" onClick=${()=>setSettled(true)}>Пропустить анимацию</button>`:null}
+  </div>`;
+}
 // Окно выбора героя. hero = {mode, seed, pick:{A,B}}; controls = какие места выбирает этот экран; onPick(seat, key).
-function HeroPick({hero, names, controls, onPick, onSkip, onExit}){
+function HeroPick({hero, names, controls, onPick, onContinue, onExit}){
   const heroes = useHeroes(), {nameLang} = useContext(PrefCtx);
   const mode = hero.mode === 'diff' ? 'diff' : 'same', pick = hero.pick || {};
   const [sel, setSel] = useState(''), [q, setQ] = useState(''), [late, setLate] = useState(false);
   useEffect(() => { if (heroes.length) return; const t = setTimeout(() => setLate(true), 6000); return () => clearTimeout(t); }, [heroes.length]);
-  const both = !!(pick.A && pick.B), res = both ? heroResolve(mode, pick, hero.seed || 'x') : null;
+  const [poolMode,setPoolMode]=useState(false),[pool,setPool]=useState([]);
+  const choose=key=>{
+    if(!poolMode){setSel(key);return;}
+    setPool(previous=>previous.includes(key)?previous.filter(id=>id!==key):previous.length<5?[...previous,key]:previous);
+    setSel('');
+  };
+  const both = !!(pick.A && pick.B);
   const cur = controls.filter(x => !pick[x])[0];
-  useEffect(()=>{setSel('');setQ('');},[cur]);
+  useEffect(()=>{setSel('');setQ('');setPoolMode(false);setPool([]);},[cur]);
   const nm = h => h.name[nameLang] || h.name.en, hf = k => heroOf(heroes, k);
   const list = heroes.filter(h => normN(h.name.en + ' ' + h.name.ru).includes(normN(q)));
   const manual = !heroes.length && late;
   const head = html`<div className="hero text-center"><div className="muted disp" style=${{fontSize:'12px'}}>Перед боем</div>
     <h2 className="hero-t" style=${{fontSize:'clamp(30px,6vw,54px)'}}>Выбор героя</h2>
-    <p className="muted" style=${{maxWidth:'60ch',margin:'0 auto'}}>${mode === 'same' ? 'Один герой на двоих. Каждый выбирает своего, если выбор разный, решит рулетка 50/50.' : 'У каждого свой герой. Выбирай того, за кого хочешь играть.'}</p></div>`;
+    <p className="muted" style=${{maxWidth:'60ch',margin:'0 auto'}}>${mode === 'same' ? 'Один герой на двоих. Если выберете разных, решит рулетка 50/50.' : 'У каждого свой герой. Выбирай того, за кого хочешь играть.'}</p></div>`;
   const stat = html`<div className="flex flex-wrap justify-center gap-2">${['A', 'B'].map(x => html`<span key=${x} className=${cx('chip', pick[x] && 'ok')}>${names[x]}: ${pick[x] ? 'выбрал ✓' : 'выбирает…'}</span>`)}</div>`;
   const exit = onExit ? html`<div className="text-center"><button className="btn sm danger" onClick=${onExit}>Выйти</button></div>` : null;
   let body;
   if (both){
-    const side = (k, x, cls) => { const h = hf(k); return html`<div className=${cx('hside', cls)}><${HeroFace} h=${h}/><div className="hn2">${nm(h)}</div><div className="muted" style=${{fontSize:'12px'}}>${names[x]}</div></div>`; };
-    if (mode === 'diff') body = html`<div className="panel p-6 flex flex-col gap-5"><div className="hrev">${side(pick.A, 'A', 'a win')}<div className="hvs">VS</div>${side(pick.B, 'B', 'b win')}</div><div className="hfin">Каждый играет за своего героя</div></div>`;
-    else if (pick.A === pick.B) body = html`<div className="panel p-6 flex flex-col gap-5"><div className="hrev">${side(pick.A, 'A', 'win')}</div><div className="hfin">Выбор совпал, играем за ${nm(hf(pick.A))}!</div></div>`;
-    else {
-      const w = hf(res.A);
-      body = html`<div className="panel p-6 flex flex-col gap-5"><div className="hrev">${side(pick.A, 'A', 'a')}
-        <div className="hwheel-w"><div className="hwheel-p"></div><div className="hwheel" style=${{'--end':(1440 + (res.coin ? 90 : 270)) + 'deg'}}></div></div>
-        ${side(pick.B, 'B', 'b')}</div>
-        <div className="hfin">Выбор разный, крутим рулетку 50/50…</div>
-        <div className="hrev hlate"><div className="hside win" style=${{animation:'none'}}><${HeroFace} h=${w}/><div className="hn2">${nm(w)}</div></div><div className="hfin" style=${{textAlign:'left'}}>Выпало:<br/>${nm(w)}</div></div></div>`;
-    }
-    return html`<div className="flex flex-col gap-5 mx-auto" style=${{maxWidth:'1320px',width:'100%'}}>${head}${stat}${body}
-      ${onSkip ? html`<div className="text-center"><button className="btn gold" onClick=${onSkip}>Продолжить</button></div>` : null}${exit}</div>`;
-  }
-  if (cur){
+    const a=hf(pick.A),b=hf(pick.B);
+    const result=hero.res||heroResolve(mode,pick,hero.seed||'x');
+    body=html`<${HeroReveal} mode=${mode} picks=${{A:{hero:a,name:nm(a)},B:{hero:b,name:nm(b)}}}
+      result=${result} names=${names} onContinue=${onContinue?()=>onContinue(result):null}/>`;
+  }else if (cur){
     const prev = sel ? hf(sel) : null;
     body = html`<div className="panel p-4 flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2265,6 +2359,11 @@ function HeroPick({hero, names, controls, onPick, onSkip, onExit}){
           ${controls.length === 1 ? html`<div className="muted" style=${{fontSize:'12px'}}>Сначала выбери героя и нажми «Подтвердить». Оба выбора откроются вместе.</div>` : null}</div>
         ${heroes.length ? html`<input className="fld" style=${{maxWidth:'260px'}} placeholder="Поиск героя" value=${q} onInput=${e => setQ(e.target.value)}/>` : null}
       </div>
+      ${heroes.length?html`<div className="flex flex-wrap gap-2 items-center">
+        <button type="button" className="btn sm" aria-pressed=${poolMode} onClick=${()=>{setPoolMode(!poolMode);setPool([]);setSel('');}}>Случайный из своих</button>
+        ${poolMode?html`<span className="muted" role="status">Отметь от 3 до 5 героев · выбрано ${pool.length}</span>
+          <button type="button" className="btn sm" disabled=${pool.length<3||!!sel} onClick=${()=>setSel(pool[rlRand(pool.length)])}>Вытянуть героя</button>`:null}
+      </div>`:null}
       <div className="flex flex-wrap gap-6 items-start justify-center">
         <div className="hprev">
           ${prev ? html`<${HeroFace} h=${prev}/>` : html`<div className="hf"><div className="hf-in"><div className="hph">?</div></div></div>`}
@@ -2274,7 +2373,7 @@ function HeroPick({hero, names, controls, onPick, onSkip, onExit}){
         <div style=${{flex:'1 1 420px',minWidth:0}}>
           ${manual ? html`<div className="flex flex-col gap-2"><div className="muted">Список героев не загрузился. Введи название героя вручную.</div><input className="fld" placeholder="Название героя" value=${sel} onInput=${e => setSel(e.target.value)}/></div>`
             : !heroes.length ? html`<div className="muted text-center py-6"><div className="spin mb-3"></div>Загружаем героев…</div>`
-            : html`<div className="hgrid">${list.map((h, i) => html`<button key=${h.key} className=${cx('hcard', sel === h.key && 'on')} style=${{animationDelay:Math.min(i, 24) * 20 + 'ms'}} title=${nm(h)} aria-pressed=${sel === h.key} onClick=${() => setSel(h.key)}><${HeroFace} h=${h}/><span className="hn">${nm(h)}</span></button>`)}</div>`}
+            : html`<div className="hgrid">${list.map((h, i) => html`<button key=${h.key} className=${cx('hcard', (poolMode?pool.includes(h.key):sel===h.key) && 'on')} style=${{animationDelay:Math.min(i, 24) * 20 + 'ms'}} title=${nm(h)} aria-pressed=${poolMode?pool.includes(h.key):sel===h.key} onClick=${() => choose(h.key)}><${HeroFace} h=${h}/><span className="hn">${nm(h)}</span></button>`)}</div>`}
           ${heroes.length && !list.length ? html`<div className="muted text-center py-6">Герой не найден.</div>` : null}
         </div>
       </div></div>`;
@@ -2290,43 +2389,78 @@ function HeroPick({hero, names, controls, onPick, onSkip, onExit}){
 function withHero(Inner){
   return function HeroWrapped(p){
     const st = p.st, h = st && st.hero, on = !!h && st.phase !== 'lobby';
-    const [skip, setSkip] = useState(false), [, bump] = useState(0), seen = useRef(false), t0 = useRef(0);
-    if (on && !h.done) seen.current = true;
-    if (on && h.done && seen.current && !t0.current) t0.current = Date.now();
-    const ms = on && h.done ? heroMs(h.coin) : 0, from = t0.current || (h && h.t) || 0;
-    const revealing = on && h.done && !skip && Date.now() < from + ms;
-    useEffect(() => { if (!revealing) return; const t = setTimeout(() => bump(x => x + 1), Math.max(60, from + ms - Date.now() + 60)); return () => clearTimeout(t); }, [revealing, from]);
-    if (on && (!h.done || revealing)){
+    const [doneShowing,setDoneShowing]=useState(false), sawPick=useRef(false);
+    if(on&&(!h.done||Math.abs(Date.now()-Number(h.t))<HERO_SPIN_MS+HERO_RESULT_MS))sawPick.current=true;
+    if(on&&(!h.done||sawPick.current&&!doneShowing)){
       const names = {A:(st.seats && st.seats.A && st.seats.A.name) || 'Игрок А', B:(st.seats && st.seats.B && st.seats.B.name) || 'Игрок Б'};
-      return html`<${HeroPick} hero=${h} names=${names} controls=${p.controls || []} onPick=${(seat, key) => p.dispatch({t:'hero', seat, key})} onSkip=${h.done ? () => setSkip(true) : null} onExit=${p.onExit}/>`;
+      return html`<${Fragment}>
+        ${!h.done?p.gameStatus:null}
+        <${HeroPick} hero=${h} names=${names} controls=${p.controls || []} onPick=${(seat, key) => p.dispatch({t:'hero', seat, key})} onContinue=${h.done?()=>setDoneShowing(true):null} onExit=${p.onExit}/>
+      <//>`;
     }
-    return html`<${Fragment}>${on && h.res ? html`<div className="flex flex-wrap justify-center gap-2 mb-3"><${HeroChips} s=${{hm:h.mode, hA:h.res.A, hB:h.res.B}}/></div>` : null}<${Inner} ...${p}/><//>`;
+    return html`<${Fragment}>${p.gameStatus}${on && h.res ? html`<div className="flex flex-wrap justify-center gap-2 mb-3"><${HeroChips} s=${{hm:h.mode, hA:h.res.A, hB:h.res.B}}/></div>` : null}<${Inner} ...${p}/><//>`;
   };
 }
 // После анимации любой из игроков может попросить сервер начать первый раунд.
-function DraftHeroes({session, onLeave}){
+function DraftHeroes({session,onContinue}){
   const {meta, hero, mySeat, names} = session, pick = hero || {};
-  const mode = meta.hm === 'diff' ? 'diff' : 'same', seed = meta.seed || meta.code || 'x', both = !!(pick.A && pick.B);
-  const res = both ? heroResolve(mode, pick, seed) : null;
-  const go = () => { if (res) session.begin(); };
-  useEffect(() => { if (!both || !mySeat) return; const t = setTimeout(go, heroMs(res.coin) + (mySeat === 'A' ? 0 : 4000)); return () => clearTimeout(t); }, [both]);
-  return html`<${HeroPick} hero=${{mode, seed, pick}} names=${names} controls=${mySeat ? [mySeat] : []} onPick=${(x, k) => session.heroPick(x, k)} onSkip=${both && mySeat ? go : null} onExit=${onLeave}/>`;
+  const mode = meta.hm === 'diff' ? 'diff' : 'same', seed = meta.seed || meta.code || 'x';
+  return html`<${HeroPick} hero=${{mode, seed, pick}} names=${names} controls=${mySeat ? [mySeat] : []}
+    onPick=${(x,k)=>session.heroPick(x,k)} onContinue=${mySeat?onContinue:null}/>`;
 }
 function LocalHeroStage({cfg, names, onDone, onExit}){
   const [pick, setPick] = useState({}), [seed] = useState(() => Math.random().toString(36).slice(2, 10));
-  const mode = cfg.hm === 'diff' ? 'diff' : 'same', both = !!(pick.A && pick.B), res = both ? heroResolve(mode, pick, seed) : null;
-  useEffect(() => { if (!both) return; const t = setTimeout(() => onDone(res), heroMs(res.coin)); return () => clearTimeout(t); }, [both]);
-  return html`<${HeroPick} hero=${{mode, seed, pick}} names=${names} controls=${['A', 'B']} onPick=${(x, k) => setPick(pp => ({...pp, [x]:k}))} onSkip=${both ? () => onDone(res) : null} onExit=${onExit}/>`;
+  const mode = cfg.hm === 'diff' ? 'diff' : 'same';
+  return html`<${HeroPick} hero=${{mode, seed, pick}} names=${names} controls=${['A', 'B']} onPick=${(x, k) => setPick(pp => ({...pp, [x]:k}))} onContinue=${onDone} onExit=${onExit}/>`;
 }
-// Команды из Deadlock Wiki (страница Console commands). Работают только в кастом-лобби с читами, могут меняться с патчами.
-const MATCH_CMDS = ['sv_cheats true', 'citadel_hero_testing_infinite_money true', 'citadel_allow_purchasing_anywhere 1'];
+const MATCH_COMMAND_GROUPS = [
+  {title:'Подготовить кастом-матч', commands:[
+    ['sv_cheats true','Включает команды тренировки в приватном лобби.'],
+    ['citadel_hero_testing_infinite_money true','Даёт бесконечные души и очки способностей в режиме тестирования.'],
+    ['citadel_allow_purchasing_anywhere true','Открывает покупку предметов по всей карте.']
+  ]},
+  {title:'Проверить сборку', commands:[
+    ['citadel_hero_testing_enabled true','Показывает меню инструментов тестирования.'],
+    ['hud_damagemeter true','Показывает текущий урон в секунду рядом с прицелом. Требует включённых читов.'],
+    ['hud_damagemeter false','Скрывает счётчик урона.']
+  ]},
+  {title:'Снять результат', commands:[
+    ['citadel_hud_visible false','Скрывает интерфейс для записи или скриншота.'],
+    ['citadel_hud_visible true','Возвращает интерфейс.']
+  ]}
+];
 function MatchCmds(){
-  const [copied, setCopied] = useState(false);
-  return html`<details className="panel p-4 mt-3" style=${{textAlign:'left'}}><summary className="panel-h" style=${{cursor:'pointer'}}>Команды для кастом-матча</summary>
-    <p className="muted" style=${{fontSize:'13px',margin:'8px 0'}}>Хост создаёт кастом-лобби, включает консоль в настройках игры и открывает её на F7. Команды работают только в лобби с читами и могут поменяться с патчами.</p>
-    <pre className="err" style=${{maxHeight:'none',wordBreak:'normal'}}>${MATCH_CMDS.join('\n')}</pre>
-    <p className="muted" style=${{fontSize:'12px',margin:'6px 0'}}>Первая включает читы, вторая выдаёт бесконечные души и очки способностей, третья разрешает покупать предметы где угодно. Предметы из итогов покупаются вручную.</p>
-    <button className="btn sm" onClick=${() => copyText(MATCH_CMDS.join('\n')).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {})}>${copied ? 'Скопировано' : 'Скопировать команды'}</button>
+  const [feedback,setFeedback]=useState(null);
+  useEffect(()=>{
+    if(!feedback)return;
+    const timer=setTimeout(()=>setFeedback(null),1800);
+    return()=>clearTimeout(timer);
+  },[feedback]);
+  const copy=async(value)=>{
+    try{
+      await copyText(value);
+      setFeedback({label:'Скопировано'});
+    }catch{
+      setFeedback({label:'Не удалось скопировать'});
+    }
+  };
+  return html`<details className="panel p-4 mt-3" style=${{textAlign:'left'}}>
+    <summary className="panel-h" style=${{cursor:'pointer'}}>Команды для кастом-матча</summary>
+    <p className="muted mt-2">Включи консоль в настройках Deadlock и открой её клавишей F7. Выбери команды для приватного лобби. Предметы из итогов можно купить вручную.</p>
+    ${MATCH_COMMAND_GROUPS.map(({title,commands},i)=>html`<section className="mt-4" key=${title}>
+      <h3 className="panel-h">${title}</h3>
+      <ul className="flex flex-col gap-2 mt-2">
+        ${commands.map(([cmd,description])=>html`<li className="panel p-2 flex flex-wrap items-center justify-between gap-2" key=${cmd}>
+          <div style=${{minWidth:0}}>
+            <code style=${{overflowWrap:'anywhere'}}>${cmd}</code>
+            <p className="muted">${description}</p>
+          </div>
+          <button type="button" className="btn sm" aria-label=${'Копировать ' + cmd} onClick=${()=>copy(cmd)}>Копировать</button>
+        </li>`)}
+      </ul>
+      ${i===0?html`<button type="button" className="btn sm mt-2" onClick=${()=>copy(commands.map(([cmd])=>cmd).join('\n'))}>Копировать команды подготовки</button>`:null}
+    </section>`)}
+    <div role="status" className="muted mt-2">${feedback?.label||''}</div>
   </details>`;
 }
 const bStamp = b => b.updated || b.date;
@@ -2334,7 +2468,7 @@ const buildLink = id => location.href.split('#')[0] + '#builds-' + encodeURIComp
 function HeroTile({h, n, on, onClick, nameLang}){
   const [bad, setBad] = useState(false);
   return html`<button className=${cx('htile', on && 'on', !n && 'dim')} onClick=${onClick} title=${h.name[nameLang]}>
-    ${h.img && !bad ? html`<img src=${h.img} alt="" loading="lazy" referrerPolicy="no-referrer" onError=${() => setBad(true)}/>` : html`<div className="hph">${h.name.en.replace(/^the\s+/i, '').charAt(0)}</div>`}
+    ${h.img && !bad ? html`<img src=${h.img} alt="" loading="lazy" referrerPolicy="no-referrer" onError=${() => setBad(true)}/>` : html`<div className="hph">${(h.name[nameLang] || h.name.en || '?').replace(/^the\s+/i, '').charAt(0)}</div>`}
     <span style=${{lineHeight:1.15,textAlign:'center'}}>${h.name[nameLang]}</span>${n ? html`<i>${n}</i>` : null}</button>`;
 }
 // Цена обязательных предметов в сборке скрыта. Чтобы вернуть, поставь true.
@@ -2392,13 +2526,13 @@ function BuildCard({b, heroName, abilities, weekly, focus, anchor}){
   const box = (st, i) => html`<div key=${i} className=${cx('stg', st.optional && 'opt')}>
     ${st.name ? html`<div className="stg-n">${st.name}</div>` : null}
     ${st.note ? html`<div className="stg-note">${st.note}</div>` : null}
-    ${(st.items || []).length ? html`<div className="flex flex-wrap gap-3">${st.items.map((nm, j) => { const it = find(nm); return it ? html`<${Card} key=${j} item=${it} size="g"/>` : html`<span key=${j} className="chip" title="Предмет не найден в каталоге">${nm} ?</span>`; })}</div>` : null}</div>`;
+    ${(st.items || []).length ? html`<div className="flex flex-wrap gap-3">${st.items.map((nm, j) => { const it = find(nm); return it ? html`<${Card} key=${j} item=${it} size="g"/>` : html`<span key=${j} className="chip">Предмет не найден в каталоге</span>`; })}</div>` : null}</div>`;
   return html`<div id=${anchor && b.id ? 'build-' + b.id : undefined} className=${cx('panel', (weekly || focus || open) && 'active')}>
     <div className="bhead" role="button" tabIndex=${0} aria-expanded=${open} onClick=${toggle} onKeyDown=${e => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); toggle(); } }}>
       <span className=${cx('bchev', open && 'o')} aria-hidden="true">▾</span>
       <div style=${{flex:1,minWidth:'220px'}}>
         ${weekly ? html`<div className="chip gold mb-1">★ Сборка недели</div>` : null}
-        <div className="btitle">${heroName ? heroName + ': ' : ''}${b.title || 'Сборка'}</div>
+        <div className="btitle">${heroName ? heroName + ' · ' : ''}${b.title || 'Сборка'}</div>
         <div className="muted flex flex-wrap items-center gap-x-3 gap-y-1" style=${{fontSize:'13px',marginTop:'3px'}}>
           ${b.author ? html`<span>Автор: <b>${b.author}</b></span>` : null}
           ${b.version ? html`<span>Версия ${b.version}</span>` : null}
@@ -2410,9 +2544,9 @@ function BuildCard({b, heroName, abilities, weekly, focus, anchor}){
         </div>
       </div>
       ${b.gameId ? html`<div className="bid" onClick=${e => e.stopPropagation()} onKeyDown=${e => e.stopPropagation()}>
-        <span className="muted" style=${{fontSize:'12px',lineHeight:1.1}}>ID сборки<br/>(вставь в игре)</span>
+        <span className="muted" style=${{fontSize:'12px',lineHeight:1.1}}>Код сборки<br/>(вставь в игре)</span>
         <b className="disp num">${b.gameId}</b>
-        <button className="btn sm" onClick=${() => doCopy(String(b.gameId), 'ID скопирован')}>Копировать</button>
+        <button className="btn sm" onClick=${() => doCopy(String(b.gameId), 'Код скопирован')}>Копировать</button>
         ${msg ? html`<span className="chip ok">${msg}</span>` : null}
       </div>` : null}
     </div>
@@ -2420,7 +2554,7 @@ function BuildCard({b, heroName, abilities, weekly, focus, anchor}){
       ${must.length ? html`<div className="flex flex-col gap-3"><div className="sec-h"><span>Обязательно</span></div><div className="flex flex-wrap gap-3 items-start">${must.map(box)}</div></div>` : null}
       ${opt.length ? html`<div className="flex flex-col gap-3"><div className="sec-h opt"><span>Необязательно, по ситуации</span></div><div className="flex flex-wrap gap-3 items-start">${opt.map(box)}</div></div>` : null}
       <${SkillOrder} b=${b} abilities=${abilities}/>
-      ${!stages.length ? html`<div className="muted">Предметы в этой сборке пока не добавлены. Скопируй ID и открой сборку в игре.</div>` : null}
+      ${!stages.length ? html`<div className="muted">Предметы в этой сборке пока не добавлены. Скопируй код и открой сборку в игре.</div>` : null}
       <div className="flex flex-wrap items-center gap-2">
         ${b.id ? html`<button className="btn sm" onClick=${() => doCopy(buildLink(b.id), 'Ссылка скопирована')}>Поделиться ссылкой</button>` : null}
         ${!b.gameId && msg ? html`<span className="chip ok">${msg}</span>` : null}
@@ -2447,7 +2581,7 @@ function Builds(){
       let heroes = (he || []).filter(h => h && h.name && !h.disabled && h.player_selectable !== false).map(h => ({key:h.name, name:{en:h.name, ru:ruBy[h.id] || h.name}, img:heroImg(h)}));
       // Если героя из builds.json нет в списке API (другое имя, скрыт и т.п.), добавляем его плиткой без картинки: сборки не пропадают.
       builds.forEach(b => { if (b.hero && !heroes.some(h => sameHero(h.key, b.hero))) heroes.push({key:b.hero, name:{en:b.hero, ru:b.hero}, img:''}); });
-      heroes.sort((x, y) => hkey(x.name.en).localeCompare(hkey(y.name.en)));
+      heroes.sort((x, y) => x.name.ru.localeCompare(y.name.ru, 'ru'));
       if (on) setSt({loading:false, heroes, builds, abilities});
     })().catch(() => { if (on) setSt({loading:false, heroes:[], builds:[], abilities:[]}); });
     return () => { on = false; };
@@ -2463,16 +2597,16 @@ function Builds(){
   const heroNm = b => { const h = st.heroes.find(x => sameHero(x.key, b.hero)); return h ? h.name[nameLang] : b.hero; };
   const bOk = b => tag === 'all' || buildTags(b).includes(tag);
   const cnt = h => st.builds.filter(b => sameHero(b.hero, h.key) && bOk(b)).length;
-  const list = st.heroes.filter(h => normN(h.name.en + ' ' + h.name.ru).includes(normN(q)) && (!onlyB || cnt(h)));
+  const list = st.heroes.filter(h => norm(h.name.en + ' ' + h.name.ru).includes(norm(q).trim()) && (!onlyB || cnt(h)));
   const hero = sel && st.heroes.find(h => h.key === sel), hb = hero ? st.builds.filter(b => sameHero(b.hero, hero.key) && bOk(b)).sort((x, y) => (Date.parse(bStamp(y)) || 0) - (Date.parse(bStamp(x)) || 0)) : [];
   const weekly = st.builds.filter(b => b.weekly === true).sort((x, y) => (Date.parse(bStamp(y)) || 0) - (Date.parse(bStamp(x)) || 0))[0];
   return html`<div className="flex flex-col gap-5">
     <div className="hero text-center"><h2 className="hero-t" style=${{fontSize:'clamp(28px,6vw,48px)'}}>Сборки героев</h2>
-      <p className="muted" style=${{maxWidth:'60ch',margin:'0 auto'}}>Выбери героя, открой сборку и скопируй её ID: вставь его в игре, и сборка найдётся. Дата показывает, не устарела ли она после патчей.</p></div>
+      <p className="muted" style=${{maxWidth:'60ch',margin:'0 auto'}}>Выбери героя и скопируй код сборки, чтобы найти её в игре. По дате обновления можно сверить сборку с последними патчами.</p></div>
     ${weekly ? html`<${BuildCard} b=${weekly} heroName=${heroNm(weekly)} abilities=${st.abilities} weekly=${true}/>` : null}
     <div className="panel p-4 flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
-        <input className="fld" style=${{maxWidth:'260px'}} placeholder="Поиск героя" value=${q} onChange=${e => setQ(e.target.value)}/>
+        <input className="fld" style=${{maxWidth:'260px'}} placeholder="Поиск героя" value=${q} onInput=${e => setQ(e.target.value)}/>
         <${Seg} value=${onlyB} options=${[{v:true, l:'Только со сборками'}, {v:false, l:'Все герои'}]} onChange=${setOnlyB}/>
         <${Seg} value=${tag} options=${[{v:'all', l:'Все'}, {v:'spirit', l:'Спирит'}, {v:'weapon', l:'Оружие'}, {v:'vitality', l:'Живучесть'}]} onChange=${setTag}/>
       </div>
@@ -2481,8 +2615,7 @@ function Builds(){
       <div className="flex flex-wrap gap-2">${list.map(h => html`<${HeroTile} key=${h.key} h=${h} n=${cnt(h)} on=${sel === h.key} nameLang=${nameLang} onClick=${() => setSel(sel === h.key ? null : h.key)}/>`)}</div>
     </div>
     ${hero ? html`<div className="flex flex-col gap-3"><div className="panel-h" style=${{fontSize:'22px'}}>${hero.name[nameLang]} <span className="muted" style=${{fontSize:'14px',fontWeight:400}}>· сборок: ${hb.length}</span></div>
-      ${hb.length ? hb.map((b, i) => html`<${BuildCard} key=${b.id || i} b=${b} abilities=${st.abilities} anchor=${true} focus=${!!focusId && String(b.id) === focusId}/>`) : html`<div className="panel p-4 muted">Для этого героя сборок пока нет.</div>`}</div>` : html`<div className="muted text-center">Нажми на героя, чтобы увидеть его сборки.</div>`}
-    <p className="muted text-center" style=${{fontSize:'12px'}}>Оценки и отзывы появятся позже.</p>
+      ${hb.length ? hb.map((b, i) => html`<${BuildCard} key=${b.id || i} b=${b} heroName=${hero.name.ru} abilities=${st.abilities} anchor=${true} focus=${!!focusId && String(b.id) === focusId}/>`) : html`<div className="panel p-4 muted">Для этого героя сборок пока нет.</div>`}</div>` : html`<div className="muted text-center">Нажми на героя, чтобы увидеть его сборки.</div>`}
   </div>`;
 }
 function SavedRooms({onOpen}){
@@ -2515,8 +2648,15 @@ const HUB_MODES = [
 ];
 const HUB_TOOLS = [
   {id:'roulette', hint:'Распредели приоритеты героев перед поиском матча.', path:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Zm-9 0V3m0 9 8 4m-8-4-7 6'},
-  {id:'builds', hint:'Посмотри предметы по этапам, умения и ID сборки.', path:'M4 7h16M4 12h16M4 17h16m-12-12v4m7 1v4m-5 1v4'}
+  {id:'builds', hint:'Посмотри предметы по этапам, умения и код сборки.', path:'M4 7h16M4 12h16M4 17h16m-12-12v4m7 1v4m-5 1v4'}
 ];
+const MODE_EXAMPLES={
+  draft:'Друг загадал три предмета. Ты открываешь одну карту и забираешь то, что под ней.',
+  auction:'Друг выставил лот. Ты ставишь $5, он пасует, предмет достаётся тебе за $5.',
+  guess:'Сайт показывает характеристики предмета. Ты выбираешь, как он называется.',
+  budget:'У каждого по 3 200 душ. Можно взять один предмет III тира или четыре I тира.',
+  cards:'В обычном матче трижды отметь опасного противника и засчитай действия после игры.'
+};
 function Hub({onOpen,onGuide}){
   const [open, setOpen] = useState(-1);
   const modeCard = ({id,hint,path},poster=false) => html`<button key=${id}
@@ -2559,6 +2699,13 @@ function Hub({onOpen,onGuide}){
         </div>
       </div>
       <div className="dg-faq-list">
+        <details className="dg-faq-examples">
+          <summary className="faq-btn">Как выглядит ход</summary>
+          <div className="dg-faq-examples-grid">${HUB_MODES.map(({id})=>html`<button key=${id} type="button" className="dg-mode dg-faq-example" data-mode=${id} onClick=${()=>onOpen(id)}>
+            <span className="dg-faq-example-art" aria-hidden="true"></span>
+            <strong>${GAME_NAME[id]}</strong><span>${MODE_EXAMPLES[id]}</span>
+          </button>`)}</div>
+        </details>
         ${FAQ.map(([q,a],i)=>html`<div key=${q} className="faq">
           <h3><button type="button" className="faq-btn" id=${'question-'+i} aria-expanded=${open===i}
             aria-controls=${'answer-'+i} onClick=${()=>setOpen(open===i?-1:i)}>
@@ -2657,6 +2804,9 @@ function auReduce(st, a){
 }
 function ItemPicker({taken, blocked, selected, onPick, have}){
   const [slot, setSlot] = useState('all'), [tier, setTier] = useState(0), [q, setQ] = useState('');
+  const [shortlist,setShortlist]=useState([]);
+  const {nameLang}=useContext(PrefCtx);
+  const mark=()=>setShortlist(items=>items.includes(selected)?items.filter(id=>id!==selected):items.length<4?[...items,selected]:items);
   const list = ITEMS.filter(i => (slot === 'all' || i.slot === slot) && (!tier || i.tier === tier) && matchItem(i, q));
   return html`<div className="flex flex-col gap-3">
     <div className="flex flex-wrap items-center gap-3">
@@ -2664,6 +2814,15 @@ function ItemPicker({taken, blocked, selected, onPick, have}){
       <${Seg} value=${tier} options=${[{v:0, l:'Все тиры'}, {v:1, l:'I'}, {v:2, l:'II'}, {v:3, l:'III'}, {v:4, l:'IV'}]} onChange=${setTier}/>
       <input className="fld" style=${{maxWidth:'260px'}} placeholder="Поиск предмета" value=${q} onChange=${e => setQ(e.target.value)}/>
     </div>
+    ${selected&&!taken.has(selected)&&!blocked?.has(selected)?html`<div>
+      <button type="button" className="btn sm" disabled=${shortlist.length>=4&&!shortlist.includes(selected)} onClick=${mark}>
+        ${shortlist.includes(selected)?'Убрать из отложенных':'Отложить выбранное'}
+      </button></div>`:null}
+    ${shortlist.length?html`<div className="panel p-2 flex flex-wrap items-center gap-2" aria-label="Отложенные предметы">
+      <span className="muted">Отложено ${shortlist.length} из 4</span>
+      ${shortlist.map(id=>html`<button key=${id} type="button" className="btn sm" aria-pressed=${selected===id}
+        disabled=${taken.has(id)||blocked?.has(id)} onClick=${()=>onPick(id)}>${BY_ID[id].name[nameLang]}</button>`)}
+    </div>`:null}
     <div className="cgrid">
       ${list.map(i => { const isT = taken.has(i.id), isB = !!(blocked && blocked.has(i.id)), dsp = !isT && !isB && have && conflictsFor(have, i.id).length > 0;
         return html`<${Card} key=${i.id} item=${i} size="g" state=${isT || isB ? 'banned' : (selected === i.id ? 'sel' : '')} tag=${isT ? 'Куплен' : (isB ? 'Нельзя' : (selected === i.id ? 'Выбран' : (dsp ? 'Спор' : null)))} onClick=${() => onPick(i.id)}/>`; })}
@@ -2780,7 +2939,7 @@ function AuctionBoard({st, controls, dispatch: dispatch0, onExit}){
       <h2 role="status">
         ${st.phase === 'lobby' ? 'Ждём второго игрока' : st.phase === 'done' ? 'Торги закончены' : st.phase === 'nominate' ? names[nom] + ' выставляет предмет' : st.phase === 'dispute' ? 'Спор: замена предмета' : st.phase==='sealed_bid' ? 'Принимаются ставки' : bid.by ? 'Текущая ставка $'+bid.amount+' · '+names[bid.by] : 'Ставок пока нет'}
       </h2>
-      ${lastSale?html`<p className="dg-auction-sale"><span className="muted">Последняя сделка</span>
+      ${lastSale?html`<p key=${log.length} className="dg-auction-sale"><span className="dg-sold-stamp">Продано</span>
         ${BY_ID[lastSale.id]?.name[nameLang]} · <strong>${names[lastSale.winner]} · $${lastSale.price}</strong></p>`:null}
       ${st.phase !== 'done' && controls.length === 2 ? html`<div className="mt-2"><button className="btn sm danger" onClick=${() => sure ? onExit() : setSure(true)}>${sure ? 'Точно выйти?' : 'Выйти'}</button></div>` : null}
       ${st.phase === 'done' ? html`<div className="muted mt-1">Предметы куплены. Удачи в бою!</div><${MatchCmds}/><div className="mt-3 flex justify-center gap-2">${!st.series?html`<button className="btn gold" onClick=${() => dispatch({t:'rematch'})}>Реванш</button>`:null}<button className="btn" onClick=${onExit}>Выйти</button></div>` : null}
@@ -2822,6 +2981,7 @@ function AuctionBoard({st, controls, dispatch: dispatch0, onExit}){
 const auInitH = withHeroInit(auInit), auReduceH = reduceH(auReduce), AuctionBoardH = withHero(AuctionBoard);
 function Auction(){
   const settings=({cfg,setCfg})=>html`<${Fragment}>
+        <${RulePresets} cfg=${cfg} setCfg=${setCfg} presets=${AUCTION_PRESETS}/>
         <div><div className="flex justify-between"><span>Бюджет у каждого</span><b className="disp num">${'$' + cfg.budget}</b></div><input type="range" min="20" max="500" step="10" value=${cfg.budget} onChange=${e => setCfg({...cfg, budget:Number(e.target.value)})}/></div>
         <div><div className="flex justify-between"><span>Предметов в торгах</span><b className="disp num">${cfg.rounds}</b></div><input type="range" min="2" max="12" step="2" value=${cfg.rounds} onChange=${e => setCfg({...cfg, rounds:Number(e.target.value)})}/></div>
         <div><div className="flex justify-between items-center"><span>Время на ставку</span><${Seg} value=${cfg.timer} options=${[{v:0, l:'Выкл'}, {v:15, l:'15 с'}, {v:30, l:'30 с'}, {v:60, l:'60 с'}]} onChange=${v => setCfg({...cfg, timer:v})}/></div></div>
@@ -2844,8 +3004,16 @@ function Auction(){
 const GU_KINDS = ['pixel', 'stats', 'fake'];
 function guRng(seed){ let a = hash32(seed); return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const guStats = it => it.innate || it.stats || [];
+function shuffled(values,random=Math.random){
+  const result=values.slice();
+  for(let i=result.length-1;i>0;i--){
+    const j=Math.floor(random()*(i+1));
+    [result[i],result[j]]=[result[j],result[i]];
+  }
+  return result;
+}
 function guMake(cfg, seed){
-  const rnd = guRng(seed), shuf = a => { const b = a.slice(); for (let i = b.length - 1; i > 0; i--){ const j = Math.floor(rnd() * (i + 1)); const x = b[i]; b[i] = b[j]; b[j] = x; } return b; };
+  const rnd = guRng(seed), shuf = a => shuffled(a,rnd);
   const pool = ITEMS.filter(i => i && !i.missing && i.name && i.name.en);
   const vv = x => (typeof x.v === 'string' ? {en:fmtV(x.v, false), ru:fmtV(x.v, true)} : {en:String(x.v.en || ''), ru:String(x.v.ru || x.v.en || '')});
   const scale = (str, k, comma) => str.replace(/\d+([.,]\d+)?/, m => { const n = parseFloat(m.replace(',', '.')); let r = +(n * k).toFixed(1); if (r === n) r = n + 1; const o = String(r); return comma ? o.replace('.', ',') : o; });
@@ -2903,7 +3071,11 @@ function guReduce(st, a){
       }
     }
   } else if (a.t === 'next' && s.phase === 'reveal' && a.round === s.round && need.includes(a.seat)){
+    if(s.solo&&(s.ans.A?.id!==corr||s.wrong?.length))s.mistakes=[...(s.mistakes||[]),q];
     if (s.round >= s.qs.length) s.phase = 'done'; else { s.round += 1; s.ans = {}; delete s.wrong; s.phase = 'play'; }
+  } else if(a.t==='review'&&s.solo&&s.phase==='done'&&s.mistakes?.length){
+    const questions=s.mistakes.map(q=>({...q,opts:shuffled(q.opts)}));
+    return {...s,phase:'play',round:1,qs:questions,ans:{},wrong:[],score:{A:0,B:0},mistakes:[],review:true};
   } else if (a.t === 'rematch' && s.phase === 'done'){
     return guInit(s.cfg, s.seats, s.solo);
   }
@@ -2936,7 +3108,7 @@ function GuessBoard({st, controls, dispatch, onExit}){
   const reveal=st.phase==='reveal', corr=reveal?(q?.right||q?.id):null, total=st.total??st.qs?.length;
   const seatsL = st.solo ? ['A'] : ['A', 'B'];
   const scoreBar = html`<div className="panel p-3 flex flex-wrap items-center justify-between gap-3">
-    <span className="muted disp" style=${{fontSize:'13px'}}>${st.phase === 'done' ? 'Игра окончена' : 'Вопрос ' + st.round + ' из ' + total}</span>
+    <span className="muted disp" style=${{fontSize:'13px'}}>${st.phase === 'done' ? 'Игра окончена' : (st.tieBreak?'Тай-брейк':(st.review?'Разбор · ':'') + 'Вопрос ' + st.round + ' из ' + total)}</span>
     <div className="flex flex-wrap gap-3">${seatsL.map(x => html`<span key=${x} className="chip" style=${me === x ? {borderColor:'var(--gold2)',color:'var(--gold2)'} : null}>${nm(x)}: <b className="num">${sc[x]}</b></span>`)}</div>
   </div>`;
   if (st.phase === 'lobby') return html`<div className="panel p-6 text-center flex flex-col gap-3"><div className="spin" style=${{margin:'0 auto'}}></div><p>Ждём второго игрока. Отправь ему код комнаты или ссылку.</p><div><button className="btn" onClick=${onExit}>Выйти</button></div></div>`;
@@ -2944,7 +3116,7 @@ function GuessBoard({st, controls, dispatch, onExit}){
     return html`<div className="flex flex-col gap-4">${scoreBar}<div className="panel p-6 text-center flex flex-col gap-3">
       <div className="panel-h">Раунды закончились</div>
       <p className="muted">${st.solo ? 'Твой результат: ' + sc.A + ' очк.' : nm('A') + ': ' + sc.A + ' · ' + nm('B') + ': ' + sc.B}</p>
-      <div className="flex flex-wrap justify-center gap-2">${controls.length&&!st.series ? html`<button className="btn gold" onClick=${() => dispatch({t:'rematch'})}>Реванш</button>` : null}<button className="btn" onClick=${onExit}>Выйти</button></div></div></div>`;
+      <div className="flex flex-wrap justify-center gap-2">${st.solo&&st.mistakes?.length?html`<button className="btn gold" onClick=${()=>dispatch({t:'review'})}>Разобрать ошибки (${st.mistakes.length})</button>`:null}${controls.length&&!st.series ? html`<button className="btn" onClick=${() => dispatch({t:'rematch'})}>Реванш</button>` : null}<button className="btn" onClick=${onExit}>Выйти</button></div></div></div>`;
   }
   if (!q) return html`<div className="panel p-6 text-center">Не удалось подобрать вопросы. Обнови страницу.<div className="mt-3"><button className="btn" onClick=${onExit}>Выйти</button></div></div>`;
   const mine=ans[me], stat=q.stats||(it?guStats(it):[]);
@@ -2972,8 +3144,8 @@ function GuessBoard({st, controls, dispatch, onExit}){
     })}</div>
     ${mine && !reveal && q.kind !== 'pixel' && !st.solo ? html`<div className="muted text-center">Ответ принят. Ждём соперника…</div>` : null}
     ${reveal ? html`<div className="panel p-4 flex flex-wrap items-center justify-between gap-3">
-      <div className="flex flex-wrap gap-3">${seatsL.map(x => { const r = ans[x] && ans[x].id === corr; const first = r && !st.solo && ans[x].n === Math.min(...seatsL.filter(y => ans[y] && ans[y].id === corr).map(y => ans[y].n)); return html`<span key=${x} className=${cx('chip', r && 'ok')}>${nm(x)}: ${r ? 'верно' : 'мимо'}${r && q.kind === 'pixel' ? ' · +' + pts : (first ? ' · первым +1' : '')}</span>`; })}</div>
-      ${controls.length ? html`<button className="btn gold" onClick=${() => dispatch({t:'next', seat:me, round:st.round})}>${st.round >= total ? 'Итоги' : 'Дальше'}</button>` : null}
+      <div className="flex flex-wrap gap-3">${seatsL.map(x => { const r = ans[x] && ans[x].id === corr; const first = r && !st.solo && ans[x].n === Math.min(...seatsL.filter(y => ans[y] && ans[y].id === corr).map(y => ans[y].n)); return html`<span key=${x} className=${cx('chip', r && 'ok')}>${nm(x)}: ${r ? 'верно' : 'мимо'}${r && q.kind === 'pixel' ? ' · +' + pts : (first&&!st.tieBreak ? ' · первым +1' : '')}</span>`; })}</div>
+      ${controls.length ? html`<button className="btn gold" onClick=${() => dispatch({t:'next', seat:me, round:st.round})}>${st.round >= total ? (!st.solo&&st.cfg.tieBreak&&sc.A===sc.B?'К тай-брейку':'Итоги') : 'Дальше'}</button>` : null}
     </div>` : null}
     <div><button className="btn sm" onClick=${onExit}>Выйти</button></div>
   </div>`;
@@ -3015,11 +3187,11 @@ function OnlineSideRoom({path,hash,code,Board,settings,onlineSettings,onExit,onC
       ${lobby?status:null}
     <//>
     <${RoomNotices} offline=${offline} error=${error} wErr=${wErr} clearErr=${clearErr} retry=${retry}/>
-    ${!lobby?status:null}
+    ${!lobby&&path==='guess'?status:null}
     <${SeriesPanel} series=${st.series} seats=${st.seats} me=${current.me}
       automatic=${path==='guess'} offline=${offline} dispatch=${dispatch}/>
     ${editor?html`<div className="dg-room-editor">${editor}</div>`:null}
-    ${!lobby?html`<${Board} key=${st.match||'first'} st=${st} controls=${[current.me]} dispatch=${a=>dispatch({...a,match:st.match})} onExit=${onExit}/>`:null}
+    ${!lobby?html`<${Board} key=${st.match||'first'} st=${st} controls=${[current.me]} dispatch=${a=>dispatch({...a,match:st.match})} onExit=${onExit} gameStatus=${path==='guess'?null:status}/>`:null}
   </div>`;
 }
 
@@ -3135,7 +3307,7 @@ function BudgetBoard({st, controls, dispatch, onExit}){
   if (st.phase === 'reveal'){
     const text = ['A', 'B'].map(x => nm(x) + ' (' + sum(picks[x]) + '): ' + (picks[x] || []).map(id => BY_ID[id].name[nameLang]).join(', ')).join('\n');
     return html`<div className="flex flex-col gap-4">${head}
-      <div className="grid gap-4 md:grid-cols-2">${['A', 'B'].map(x => html`<div key=${x} className=${cx('panel p-4 flex flex-col gap-2', st.res === x && 'active')}><div className="panel-h">${nm(x)}</div>${rows(picks[x])}<div className="muted num">Потрачено ${sum(picks[x])} из ${cfg.budget}</div></div>`)}</div>
+      <div className="dg-build-reveal grid gap-4 md:grid-cols-2">${['A', 'B'].map(x => html`<div key=${x} className=${cx('panel p-4 flex flex-col gap-2', st.res === x && 'active')}><div className="panel-h">${nm(x)}</div>${rows(picks[x])}<div className="muted num">Потрачено ${sum(picks[x])} из ${cfg.budget}</div></div>`)}</div>
       <div className="panel p-4 flex flex-wrap items-center gap-2"><span>${st.series?'Играйте матч с этими билдами.':'Играйте матч с этими билдами. Кто победил?'}</span>
         ${st.series?null:st.res ? html`<span className="chip ok">${st.res === 'D' ? 'Ничья' : 'Победил(а) ' + nm(st.res)}</span>` : (controls.length ? ['A', 'B', 'D'].map(w => html`<button key=${w} className="btn sm" onClick=${() => dispatch({t:'win', w})}>${w === 'D' ? 'Ничья' : nm(w)}</button>`) : null)}
         <button className="btn sm" onClick=${() => copyText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {})}>${copied ? 'Скопировано' : 'Копировать билды'}</button></div>
@@ -3158,7 +3330,8 @@ function BudgetBoard({st, controls, dispatch, onExit}){
           ? html`<${Card} key=${items[i].id} item=${items[i]} size="s" onClick=${() => toggle(items[i])}/>`
           : html`<div key=${'e' + i} className="trayslot" style=${{width:'78px'}}>${i + 1}</div>`)}</div>
         <div className="muted" style=${{fontSize:'12px'}}>Нажми на карточку, чтобы убрать. Как в игре: улучшение съедает свои компоненты, поэтому предмет и его компонент вместе взять нельзя.</div>
-        <button className="btn gold" disabled=${!draft.length} onClick=${() => dispatch({t:'ready', ids:draft})}>Готово, отправить билд</button>
+        ${cfg.exact&&left!==0?html`<p className="muted">Для точного бюджета нужно потратить ещё ${left} душ.</p>`:null}
+        <button className="btn gold" disabled=${!draft.length||(cfg.exact&&left!==0)} onClick=${() => dispatch({t:'ready', ids:draft})}>Готово, отправить билд</button>
       </div>
       <div className="panel p-4 flex flex-col gap-3 lg:order-1" style=${{minWidth:0}}>
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -3197,6 +3370,9 @@ function Budget(){
       </div>
       <div><div className="flex justify-between"><label htmlFor="build-max">Максимум предметов</label><b className="disp num">${cfg.max}</b></div>
         <input id="build-max" type="range" min="4" max="12" step="1" value=${cfg.max} onChange=${e=>setCfg({...cfg,max:Number(e.target.value)})}/></div>
+      <div><label className="flex items-center gap-2"><input type="checkbox" checked=${cfg.exact===true}
+        onChange=${e=>setCfg({...cfg,exact:e.currentTarget.checked})}/>Точный бюджет</label>
+        <p className="muted mt-2">Билд можно отправить, только если потрачены все души.</p></div>
       <${HeroSetup} cfg=${cfg} setCfg=${setCfg}/>
     <//>`;
   };
@@ -3269,14 +3445,56 @@ function CardsBoard({st, controls, dispatch, onExit}){
     <div><button className="btn sm" onClick=${onExit}>Выйти</button></div></div>`;
 }
 const caInitH = withHeroInit(caInit), caReduceH = reduceH(caReduce), CardsBoardH = withHero(CardsBoard);
+const PUBLIC_CHALLENGES=[
+  {title:'Собрать команду',task:'Дважды предложи союзникам собраться у ближайшей цели, если команда готова к драке.',target:2},
+  {title:'Продолжить атаку',task:'После выигранной драки помоги продвинуть ближайшую линию или забрать доступную цель.',target:1},
+  {title:'Предупредить союзников',task:'Трижды отметь опасного противника или направление, откуда может прийти атака.',target:3},
+  {title:'Подстраховать линию',task:'Отбей волну у своей базы, когда вашей команде нужно защищаться, и вернись к союзникам.',target:1},
+  {title:'Вернуться вместе',task:'Дважды отойди вместе с союзником из невыгодной драки и помоги ему безопасно вернуться к команде.',target:2},
+  {title:'Поддержать соседнюю линию',task:'В удобный момент помоги союзнику отбить давление на соседней линии.',target:1},
+  {title:'Сохранить преимущество',task:'После взятия цели помоги команде безопасно разойтись или отойти, если продолжать бой рискованно.',target:1}
+];
+function PublicChallenges(){
+  const [run,setRun]=useState(()=>store.get('dg_public_challenges',null));
+  const save=next=>{store.set('dg_public_challenges',next);setRun(next);};
+  const draw=()=>{
+    const options=PUBLIC_CHALLENGES.map((_,id)=>id).filter(id=>!run?.some(card=>card.id===id));
+    save(shuffled(options).slice(0,3).map(id=>({id,count:0,skipped:false})));
+  };
+  return html`<section className="panel p-5 flex flex-col gap-4">
+    <h1 className="dg-lobby-title">Испытания для матчмейкинга</h1>
+    <p className="muted">Выполняй задания по ходу обычного матча. Отмечай прогресс вручную, а если подходящего момента не было, пропусти карточку.</p>
+    ${run?html`<ul className="grid gap-3 md:grid-cols-3">${run.map((card,index)=>{
+      const challenge=PUBLIC_CHALLENGES[card.id];
+      const change=patch=>save(run.map((entry,i)=>i===index?{...entry,...patch}:entry));
+      return html`<li key=${card.id} className="panel p-4 flex flex-col gap-3">
+        <h2 className="panel-h">${challenge.title}</h2><p className="muted">${challenge.task}</p>
+        <span className="chip" role="status">${card.skipped?'Пропущено':card.count===challenge.target?'Выполнено':card.count+' / '+challenge.target}</span>
+        ${card.skipped?html`<button type="button" className="btn sm" onClick=${()=>change({skipped:false})}>Вернуть</button>`:
+          html`<div className="flex flex-wrap gap-2">
+            <button type="button" className="btn sm gold" disabled=${card.count>=challenge.target} onClick=${()=>change({count:card.count+1})}>Засчитать</button>
+            ${card.count>0?html`<button type="button" className="btn sm" onClick=${()=>change({count:card.count-1})}>Отменить отметку</button>`:null}
+            ${card.count<challenge.target?html`<button type="button" className="btn sm" onClick=${()=>change({skipped:true})}>Пропустить</button>`:null}
+          </div>`}
+      </li>`;
+    })}</ul>`:null}
+    <div><button type="button" className="btn gold" onClick=${draw}>${run?'Новый набор':'Вытянуть задания'}</button></div>
+  </section>`;
+}
 function Cards(){
+  const [variant,setVariant]=useState('custom');
+  const invited=!!roomInvite('cards')||!!savedRoomCode('cards');
   const settings = ({cfg, setCfg}) => html`<${Fragment}><div><div className="flex justify-between"><span>Условий каждому</span><b className="disp num">${cfg.cards}</b></div><input type="range" min="1" max="5" step="1" value=${cfg.cards} onChange=${e => setCfg({...cfg, cards:Number(e.target.value)})}/></div><${HeroSetup} cfg=${cfg} setCfg=${setCfg}/><//>`;
-  return html`<${RoomShell} cfg0=${{cards:3, hm:'same'}} path="cards" hash="cards" title="Челлендж-карточки" desc="Перед матчем вам выпадают случайные условия. Можно принять, один раз сменить и один раз отклонить карточку. Потом играете матч и выполняете их." settings=${settings} init=${caInitH} reduce=${caReduceH} Board=${CardsBoardH}/>`;
+  return html`<div className="flex flex-col gap-4">
+    ${!invited?html`<div className="flex"><${Seg} value=${variant} options=${[{v:'custom',l:'Кастомный матч'},{v:'matchmaking',l:'Обычный матч'}]} onChange=${setVariant}/></div>`:null}
+    ${!invited&&variant==='matchmaking'?html`<${PublicChallenges}/>`:html`<${RoomShell} cfg0=${{cards:3, hm:'same'}} path="cards" hash="cards" title="Челлендж-карточки" desc="Перед матчем вам выпадают случайные условия. Можно принять, один раз сменить и один раз отклонить карточку. Потом играете матч и выполняете их." settings=${settings} init=${caInitH} reduce=${caReduceH} Board=${CardsBoardH}/>`}
+  </div>`;
 }
 function Guess(){
   const settings=({cfg,setCfg})=>html`<${Fragment}>
         <div><div className="flex justify-between"><span>Вопросов</span><b className="disp num">${cfg.rounds}</b></div><input type="range" min="5" max="20" step="5" value=${cfg.rounds} onChange=${e => setCfg({...cfg, rounds:Number(e.target.value)})}/></div>
         <div className="flex justify-between items-center gap-2"><span>Подсказки</span><${Seg} value=${cfg.kind} options=${[{v:'all', l:'Все'}, {v:'pixel', l:'Пиксель'}, {v:'stats', l:'Статы'}, {v:'fake', l:'Оригинал'}]} onChange=${v => setCfg({...cfg, kind:v})}/></div>
+    <div><label className="flex items-center gap-2"><input type="checkbox" checked=${!!cfg.tieBreak} onChange=${e=>setCfg({...cfg,tieBreak:e.currentTarget.checked})}/> Тай-брейк при ничьей онлайн</label></div>
   <//>`;
   return html`<${RoomShell} cfg0=${{rounds:10,kind:'all'}} path="guess" hash="guess" title="Угадай предмет"
     desc="Три режима: «Пиксель» (угадай запикселенную иконку, с каждой ошибкой она чётче), «Статы» (угадай предмет по характеристикам) и «Оригинал» (найди набор характеристик без подделок)."
@@ -3490,12 +3708,10 @@ function installEggs(){
     const now = Date.now(); logo.n = now - logo.t < 1500 ? logo.n + 1 : 1; logo.t = now;
     if (logo.n >= 7){ logo.n = 0; Fx.toast('Ты нашёл тайный кристалл'); Fx.rain(40); Sfx.play('spark'); }
   };
-  let title = document.title;
-  const vis = () => { if (document.hidden){ title = document.title; document.title = 'Вернись, души ещё ждут…'; } else document.title = title; };
-  window.addEventListener('keydown', key); document.addEventListener('click', click, true); document.addEventListener('visibilitychange', vis); document.addEventListener('pointerdown', bgClick);
+  window.addEventListener('keydown', key); document.addEventListener('click', click, true); document.addEventListener('pointerdown', bgClick);
   if (!store.get('bd_bghint', false)) setTimeout(() => { Fx.toast('Фон кликабельный: попробуй нажать на пустое место'); store.set('bd_bghint', true); }, 7000);
   try { console.log('%cDeadlock Minigames', 'font:700 18px Georgia;color:#e0c58a', '\nИщешь секреты? Попробуй старый добрый код Konami.'); } catch (e){}
-  return () => { window.removeEventListener('keydown', key); document.removeEventListener('click', click, true); document.removeEventListener('visibilitychange', vis); document.removeEventListener('pointerdown', bgClick); };
+  return () => { window.removeEventListener('keydown', key); document.removeEventListener('click', click, true); document.removeEventListener('pointerdown', bgClick); };
 }
 let LAST_THEME = null;
 function App(){
@@ -3617,10 +3833,10 @@ function App(){
       onStartLocal=${() => setLocalRun({cfg:{...cfg}, names:{A:names.A.trim() || 'Игрок А', B:names.B.trim() || 'Игрок Б'}})}
       onCreate=${name=>enterDraft(null,name)} onJoin=${enterDraft} onCancelInvite=${cancelRoom} busy=${busy} error=${error}/>`;
 
-  return html`<${PrefCtx.Provider} value=${prefs}><${TipHost}>
+  return html`<${PrefCtx.Provider} value=${game==='builds'?{...prefs,nameLang:'ru',descLang:'ru'}:prefs}><${TipHost}>
     <div className="shell">
-      ${showRules ? html`<${RulesModal} onClose=${() => setShowRules(false)} onOpen=${mode=>{setShowRules(false);openGame(mode);}}/>` : null}
-      ${showSet ? html`<${SettingsModal} prefs=${prefs} setPrefs=${setPrefs} onClose=${() => setShowSet(false)}/>` : null}
+      ${showRules ? html`<${RulesModal} guide=${showRules==='guide'} onClose=${() => setShowRules(false)} onOpen=${mode=>{setShowRules(false);openGame(mode);}}/>` : null}
+      ${showSet ? html`<${SettingsModal} onGuide=${()=>{setShowSet(false);setShowRules('guide');}} prefs=${prefs} setPrefs=${setPrefs} onClose=${() => setShowSet(false)}/>` : null}
       <header className="dg-top">
         <button className="brand" onClick=${() => openGame(null)} title="К выбору игры" aria-label=${'Deadlock Minigames'+(game?' / '+GAME_NAME[game]:'')}>
           <span className="dg-brand-mark" aria-hidden="true"><${Soul} size=${17}/></span>Deadgames
