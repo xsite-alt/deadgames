@@ -25,17 +25,20 @@ function dgError(e){
   if(m==='SERIES_ACTION_REQUIRED') return 'Подтвердите результат и продолжите игру с экрана серии.';
   if(m==='INVALID_BAN') return 'Этот предмет недоступен для бана или решение уже принято.';
   if(m==='INVALID_SEALED_BID') return 'Укажи целую сумму от $1 до оставшегося бюджета.';
+  if(m==='ROOM_PAUSED') return 'Матч на паузе.';
+  if(m==='ROOM_NOT_READY') return 'Оба игрока должны подтвердить готовность.';
   if(m==='ROOM_HOST_ONLY') return 'Настройки комнаты меняет хост.';
   if(m==='ROOM_SETTINGS_LOCKED') return 'Матч уже начался. Настройки можно изменить перед реваншем.';
   if(!navigator.onLine) return 'Нет подключения к интернету';
   if(e instanceof TypeError||/failed to fetch|networkerror|load failed|aborterror/i.test(m)) return 'Не удалось связаться с сервером. Попробуй ещё раз.';
-  return ({ROOM_FULL:'Комната уже заполнена',ROOM_NOT_FOUND:'Комната не найдена',ROOM_STARTED:'Матч уже идёт. В него могут вернуться только участники.',NOT_MEMBER:'Эта сессия не входит в комнату.',AUTH_REQUIRED:'Не удалось восстановить гостевую сессию. Обнови страницу.',INVALID_HERO:'Выбор героя уже принят или недоступен.',INVALID_RESULT:'Результат уже записан или недоступен.',INVALID_REPLACEMENT:'Эта замена уже недоступна.',INVALID_CARD:'Эта карта уже недоступна.',INVALID_VOTE:'Этот голос недоступен.',CATALOG_MISMATCH:'Версии каталога различаются. Обнови страницу.',INVALID_CONFIG:'Настройки или версия каталога не поддерживаются сервером.',INVALID_BUILD:'Сборка не прошла проверку сервера.',EXACT_BUDGET_REQUIRED:'Для точного бюджета потрать все души.',INVALID_CARDS:'Выбери три доступные карты.',INVALID_BID:'Ставка должна быть выше текущей и укладываться в бюджет.',INVALID_ITEM:'Этот предмет уже участвовал в торгах или недоступен.',QUESTION_POOL_EMPTY:'Не удалось подобрать вопросы из каталога.',INVALID_ROUND:'Раунд уже сменился.',STALE_REVISION:'Состояние изменилось. Попробуй ещё раз.',INVALID_PHASE_OR_ACTION:'Это действие сейчас недоступно.',ROOM_LIMIT:'Слишком много созданных комнат. Попробуй позже.'})[m]||(e?.code?'Сервер не принял запрос. Попробуй ещё раз.':m);
+  return ({ROOM_FULL:'Комната уже заполнена',ROOM_NOT_FOUND:'Комната не найдена',ROOM_STARTED:'Матч уже идёт. В него могут вернуться только участники.',NOT_MEMBER:'Эта сессия не входит в комнату.',AUTH_REQUIRED:'Не удалось восстановить гостевую сессию. Обнови страницу.',INVALID_HERO:'Выбор героя уже принят или недоступен.',INVALID_RESULT:'Результат уже записан или недоступен.',INVALID_REPLACEMENT:'Эта замена уже недоступна.',INVALID_CARD:'Эта карта уже недоступна.',INVALID_VOTE:'Этот голос недоступен.',CATALOG_MISMATCH:'Версии каталога различаются. Обнови страницу.',INVALID_CONFIG:'Настройки или версия каталога не поддерживаются сервером.',INVALID_BUILD:'Сборка не прошла проверку сервера.',SHARED_LOT_REQUIRED:'Добавь общий лот в сборку.',EXACT_BUDGET_REQUIRED:'Для точного бюджета потрать все души.',INVALID_CARDS:'Выбери три доступные карты.',INVALID_BID:'Ставка должна быть выше текущей и укладываться в бюджет.',INVALID_ITEM:'Этот предмет уже участвовал в торгах или недоступен.',QUESTION_POOL_EMPTY:'Не удалось подобрать вопросы из каталога.',INVALID_ROUND:'Раунд уже сменился.',STALE_REVISION:'Состояние изменилось. Попробуй ещё раз.',INVALID_PHASE_OR_ACTION:'Это действие сейчас недоступно.',ROOM_LIMIT:'Слишком много созданных комнат. Попробуй позже.'})[m]||(e?.code?'Сервер не принял запрос. Попробуй ещё раз.':m);
 }
 async function dgRoomRead(mode,code,user){
   const r=await dgClient.from('game_rooms').select('id').eq('mode',mode).eq('code',code).maybeSingle();
   if(r.error) throw r.error;
-  if(!r.data) return null;
-  const id=r.data.id;
+  const found=r.data||await dgRpc('deadgames_resolve_my_room',{p_mode:mode,p_code:code});
+  if(!found)return null;
+  const id=found.id;
   for(let attempt=0;attempt<3;attempt++){
     const [state,own,players]=await Promise.all([
       dgClient.from('game_state').select('revision,snapshot').eq('room_id',id).single(),
@@ -56,6 +59,7 @@ async function dgBudgetRead(code,user){
   const room=await dgRoomRead('budget',code,user);
   if(!room) return null;
   const {snapshot,own,me}=room;
+  if(snapshot.roomControl&&snapshot.roomControl.mode!=='budget')return room;
   if(snapshot.hero&&!snapshot.hero.done){
     const pick={...(snapshot.hero.pick||{})};
     if(own.hero_pick) pick[me]=own.hero_pick;
@@ -69,6 +73,7 @@ async function dgDraftRead(code,user){
   const room=await dgRoomRead('games',code,user);
   if(!room) return null;
   const {snapshot,own,me}=room;
+  if(snapshot.roomControl&&snapshot.roomControl.mode!=='games')return room;
   if(own.hero_pick) snapshot.hero={...snapshot.hero,[me]:own.hero_pick};
   if(own.move && snapshot.board){
     const {round}=snapshot.board;
@@ -86,11 +91,13 @@ async function dgSideRead(mode,code,user){
   const room=await dgRoomRead(mode,code,user);
   if(!room) return null;
   const {snapshot,own,me}=room;
+  if(snapshot.roomControl&&snapshot.roomControl.mode!==mode)return room;
   if(own.hero_pick && snapshot.hero && !snapshot.hero.done){
     snapshot.hero={...snapshot.hero,pick:{...snapshot.hero.pick,[me]:own.hero_pick}};
   }
   if(own.answer && snapshot.phase==='play') snapshot.ans={[me]:own.answer};
   if(snapshot.phase==='sealed_bid') snapshot.mySealedAmount=own.sealed_amount;
+  if(Number.isInteger(own.auctionGoal))snapshot.myAuctionGoal=own.auctionGoal;
   return room;
 }
 
@@ -105,15 +112,8 @@ async function dgEnter(kind,code,nick,cfg,mode){
   for(let i=0;i<6;i++){
     const next=genCode();
     try{
-      if(kind==='budget'&&cfg.exact){
-        await dgRpc('deadgames_budget_create_exact',{...params,p_code:next,p_cfg:cfg});
-      }else if(cfg.series){
-        const game=mode||(kind==='draft'?'games':'budget');
-        await dgRpc('deadgames_series_create',{...params,p_mode:game,p_code:next,p_cfg:cfg});
-      }else{
-        const options=kind==='budget'?{p_budget:cfg.budget,p_max:cfg.max,p_hm:cfg.hm}:{p_cfg:cfg};
-        await dgRpc('deadgames_'+kind+'_create',{...params,p_code:next,...options});
-      }
+      const game=mode||(kind==='draft'?'games':'budget');
+      await dgRpc('deadgames_create_controlled',{...params,p_mode:game,p_code:next,p_cfg:cfg});
       return next;
     }catch(e){
       if(e.code!=='23505'||i===5) throw e;

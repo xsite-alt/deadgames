@@ -413,7 +413,7 @@ body.no-anim .rl-wheel{animation:none}
 .series-controls:not(.series-row)>*+*{margin-top:8px}
 @media(max-width:480px){.series-actions .btn,.series-controls>.btn{min-height:44px}}
 </style>
-<link rel="stylesheet" href="deadgames-redesign.css?v=20261204-winter">
+<link rel="stylesheet" href="deadgames-redesign.css?v=interface-wave">
 </head>
 <body>
 
@@ -1055,9 +1055,73 @@ function RoomControls({control,me,seats,offline,live,canSwitch,dispatch}){
     </div>`:null}
   </section>`;
 }
+function downloadMatchCard(title,result,rows,theme){
+  const canvas=document.createElement('canvas');
+  canvas.width=1100;
+  const ctx=canvas.getContext('2d');
+  const wrap=(value,width)=>{
+    const lines=[];let line='';
+    for(const word of value.split(/\s+/)){
+      if(line&&ctx.measureText(line+' '+word).width>width){lines.push(line);line=word;}
+      else line=line?line+' '+word:word;
+    }
+    if(line)lines.push(line);
+    return lines;
+  };
+  ctx.font='24px system-ui';
+  const texts=rows.map(({label,body})=>({label,lines:wrap(body,980)}));
+  canvas.height=210+texts.reduce((n,row)=>n+72+row.lines.length*34,0);
+  const tones=theme==='winter'?['#132838','#c8ecff']:theme==='neon'?['#24172d','#ffaddf']:theme==='graphite'?['#242023','#e7d5bb']:['#151d29','#f6d597'];
+  ctx.fillStyle=tones[0];ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.strokeStyle=tones[1];ctx.strokeRect(21,21,canvas.width-42,canvas.height-42);
+  ctx.fillStyle=tones[1];ctx.font='bold 22px system-ui';ctx.fillText('DEADGAMES',54,63);
+  ctx.font='bold 46px system-ui';ctx.fillText(title,54,127,990);
+  ctx.fillStyle='#f3f6fa';ctx.font='27px system-ui';ctx.fillText(result,54,173,990);
+  let y=230;
+  for(const row of texts){
+    ctx.font='bold 28px system-ui';ctx.fillStyle=tones[1];ctx.fillText(row.label,54,y,990);y+=40;
+    ctx.font='24px system-ui';ctx.fillStyle='#f3f6fa';
+    for(const line of row.lines){ctx.fillText(line,54,y,990);y+=34;}
+    y+=32;
+  }
+  canvas.toBlob(blob=>{
+    if(!blob)return;
+    const url=URL.createObjectURL(blob),link=document.createElement('a');
+    link.href=url;link.download='deadgames-result.png';link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  },'image/png');
+}
+function RoomTimeline({mode,st,seats}){
+  const {timeline,nameLang}=useContext(PrefCtx);
+  if(timeline===false)return null;
+  const name=seat=>seats[seat]?.name||'Игрок '+seat;
+  const entries=[];
+  if(mode==='auction')for(const sale of st.log||[]){
+    if(sale.id)entries.push(name(sale.winner)+' · '+BY_ID[sale.id].name[nameLang]+' · $'+sale.price);
+  }
+  if(mode==='auction'&&st.phase==='bid'&&st.bid?.by)entries.push(name(st.bid.by)+' поставил(а) $'+st.bid.amount);
+  if(mode==='draft')for(const seat of ['A','B'])for(const pick of st.board?.inv?.[seat]||[]){
+    if(st.board.phase==='pick'&&pick.round===st.board.round)continue;
+    entries.push('Раунд '+pick.round+' · '+name(seat)+' получил(а) '+BY_ID[pick.id].name[nameLang]);
+  }
+  if(mode==='draft')for(const round of st.board?.mirrorRounds||[])entries.push('Раунд '+round+' · предметы поменялись местами');
+  if(!entries.length)return null;
+  return html`<details className="panel p-3"><summary className="panel-h cursor-pointer">Лента ходов</summary>
+    <ul className="mt-2 grid gap-1">${entries.slice(-30).map((entry,i)=>html`<li key=${i} className="muted">${entry}</li>`)}</ul></details>`;
+}
 function MatchSummary({mode,st,seats}){
-  const {nameLang}=useContext(PrefCtx);
+  const {nameLang,theme}=useContext(PrefCtx);
   const finished=mode==='draft'?st.board?.phase==='done':mode==='budget'?st.phase==='reveal':st.phase==='done';
+  const endKey=st.series?.gameId||st.match||st.meta?.seed||st.hero?.t||'first';
+  const finalResult=st.series?.result||st.res;
+  useEffect(()=>{
+    if(!finished||!dgClient)return;
+    const code=roomInvite(mode),dbMode=Object.keys(DB_ROOM_MODES).find(key=>DB_ROOM_MODES[key]===mode);
+    if(!code||!dbMode)return;
+    dgClient.auth.getSession().then(({data})=>{
+      if(data.session?.user?.is_anonymous===false)return accountRpc('record',{mode:dbMode,code});
+    }).catch(()=>{});
+  },[finished,mode,endKey,finalResult]);
   if(!finished)return null;
   const result=st.series?.result||st.res||(mode==='guess'?(st.score.A===st.score.B?'D':st.score.A>st.score.B?'A':'B'):null);
   const labels=Object.fromEntries(['A','B'].map(seat=>[seat,seats[seat]?.name||'Игрок '+seat]));
@@ -1071,7 +1135,12 @@ function MatchSummary({mode,st,seats}){
     <summary className="panel-h cursor-pointer">Итоговая сводка матча</summary>
     ${result?html`<p className="mt-2">${result==='D'?'Ничья':'Победил(а) '+labels[result]}</p>`:null}
     ${['A','B'].map((seat,i)=>html`<p key=${seat} className="mt-2"><strong>${labels[seat]}</strong> · ${lines[i]}</p>`)}
-    <${CopyBtn} text=${['A','B'].map((seat,i)=>labels[seat]+' · '+lines[i]).join('\n')}>Копировать сводку<//>
+        <${CopyBtn} text=${resultLink(GAME_NAME[mode],result==='D'?'Ничья':result?'Победил(а) '+labels[result]:'Итог матча',
+      ['A','B'].map((seat,i)=>({label:labels[seat],body:lines[i]})))}>Ссылка на результат<//>
+<${CopyBtn} text=${['A','B'].map((seat,i)=>labels[seat]+' · '+lines[i]).join('\n')}>Копировать сводку<//>
+    <button type="button" className="btn sm mt-2" onClick=${()=>downloadMatchCard(GAME_NAME[mode],
+      result==='D'?'Ничья':result?'Победил(а) '+labels[result]:'Итог матча',
+      ['A','B'].map((seat,i)=>({label:labels[seat],body:lines[i]})),theme)}>Скачать карточку PNG</button>
   </details>`;
 }
 const WATCH_PHASE={lobby:'Лобби',heroes:'Выбор героев',build:'Сборка билда',ban:'Баны',
@@ -1935,7 +2004,7 @@ function OnlineRoom({code,onLeave,onCancel}){
     ${s.mySeat==='A'&&(canConfigure||replay)?html`<div className="dg-room-editor">
       <${RoomSettingsButton} cfg=${s.meta} series=${s.series} settings=${draftSettings} dispatch=${s.dispatch} offline=${s.offline} replay=${replay}/>
     </div>`:null}
-    ${!paused?html`<${MatchSummary} mode="draft" st=${s} seats=${s.seats}/>`:null}
+    ${!paused?html`<${RoomTimeline} mode="draft" st=${s} seats=${s.seats}/><${MatchSummary} mode="draft" st=${s} seats=${s.seats}/>`:null}
     <fieldset hidden=${paused||(!lobby&&waiting)} disabled=${paused||(!lobby&&waiting)} style=${{minWidth:0}}>${view}</fieldset>
   </div>`;
 }
@@ -2101,7 +2170,7 @@ const GEN_TRACKS = [
 ];
 const YT_TRACK = {id:'yt', name:'Саундтрек Deadlock', yt:'PLk-l3guipFR5uDKFKGSV1nSubOWLIslor'};
 const ALL_TRACKS = [YT_TRACK].concat(GEN_TRACKS, FILE_TRACKS);
-const PREF_DEF = {nameLang:'en', descLang:'ru', musicOn:false, vol:.35, track:'yt', anim:true, snow:true, sfx:true, turnSound:false, theme:'gold'};
+const PREF_DEF = {nameLang:'en', descLang:'ru', musicOn:false, vol:.35, track:'yt', anim:true, snow:true, sfx:true, turnSound:false, theme:'gold',density:'normal',timeline:true,winterScene:'street',themeTune:null,decor:true};
 const Music = (() => {
   let ctx = null, master = null, timer = null, cur = null, vol = .35, step = 0, next = 0, audio = null, yt = null, ytWait = false;
   const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
@@ -2172,6 +2241,16 @@ const GUIDE_STEPS=[
   ['Следи за ходом','Подсказка над полем показывает, что делать дальше. В настройках звука можно включить сигнал хода и напоминание.'],
   ['Вернись после перезагрузки','Если вкладка закрылась, открой ту же ссылку или нажми «Вернуться в матч» на главной в том же браузере.']
 ];
+function GuideMiniRound(){
+  const [answer,setAnswer]=useState('');
+  return html`<div className="panel p-3">
+    <h3 className="panel-h">Попробуй угадайку</h3>
+    <p className="muted">Какой предмет даёт дополнительную выносливость?</p>
+    <div className="flex flex-wrap gap-2 mt-2">${['Увеличенный магазин','Доп. здоровье','Доп. выносливость'].map(choice=>
+      html`<button key=${choice} className=${cx('btn sm',answer===choice&&'gold')} onClick=${()=>setAnswer(choice)}>${choice}</button>`)}</div>
+    ${answer?html`<p role="status" className="mt-2">${answer==='Доп. выносливость'?'Верно!':'Попробуй ещё раз.'}</p>`:null}
+  </div>`;
+}
 function RulesModal({onClose,onOpen,guide=false}){
   const [step,setStep]=useState(0);
   const close=useRef(null);
@@ -2186,6 +2265,7 @@ function RulesModal({onClose,onOpen,guide=false}){
     <section className="panel p-5 flex flex-col gap-4" style=${{width:'min(480px,100%)'}} onClick=${e=>e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Обучение">
       <div className="flex justify-between gap-2"><span className="chip">Шаг ${step+1} из ${GUIDE_STEPS.length}</span><button ref=${close} className="btn sm" onClick=${onClose}>Закрыть</button></div>
       <div aria-live="polite"><h2 className="panel-h">${GUIDE_STEPS[step][0]}</h2><p className="muted mt-2">${GUIDE_STEPS[step][1]}</p></div>
+      ${step===GUIDE_STEPS.length-1?html`<${GuideMiniRound}/>`:null}
       <div className="flex flex-wrap gap-2">
         <button className="btn sm" disabled=${step===0} onClick=${()=>setStep(step-1)}>Назад</button>
         <button className="btn gold" onClick=${step===GUIDE_STEPS.length-1?onClose:()=>setStep(step+1)}>${step===GUIDE_STEPS.length-1?'Готово':'Дальше'}</button>
@@ -2227,6 +2307,45 @@ function RulesModal({onClose,onOpen,guide=false}){
 }
 function GearIcon(){
   return html`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><circle cx="12" cy="12" r="7.5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"/></svg>`;
+}
+const DEFAULT_TUNE={accent:'',tone:'',pattern:'theme',radius:8};
+function cleanThemeTune(value){
+  const color=x=>typeof x==='string'&&/^#[0-9a-f]{6}$/i.test(x)?x:'';
+  return {accent:color(value?.accent),tone:color(value?.tone),
+    pattern:['theme','grid','stars','plain'].includes(value?.pattern)?value.pattern:'theme',
+    radius:Number.isInteger(value?.radius)?Math.max(0,Math.min(18,value.radius)):8};
+}
+function ThemeEditor({prefs,set}){
+  const [code,setCode]=useState('');
+  const [message,setMessage]=useState('');
+  const tune=cleanThemeTune(prefs.themeTune);
+  const change=patch=>set({themeTune:{...tune,...patch}});
+  const importCode=()=>{
+    try{
+      if(code.length>512)throw Error();
+      const value=JSON.parse(atob(code.trim()));
+      if(value.v!==1||!THEMES.some(t=>t.id===value.base)||typeof value.tune!=='object')throw Error();
+      set({theme:value.base,themeTune:cleanThemeTune(value.tune)});
+      setMessage('Тема применена.');
+    }catch{setMessage('Код темы не распознан.');}
+  };
+  const share=btoa(JSON.stringify({v:1,base:prefs.theme,tune}));
+  return html`<details className="panel p-3 mt-2">
+    <summary className="panel-h cursor-pointer">Своя тема</summary>
+    <div className="grid gap-2 mt-3">
+      <label className="set-row">Акцент <input type="color" value=${tune.accent||'#f6d597'} onInput=${e=>change({accent:e.target.value})}/></label>
+      <label className="set-row">Тон фона <input type="color" value=${tune.tone||'#142239'} onInput=${e=>change({tone:e.target.value})}/></label>
+      <label className="set-row">Узор <select className="fld" value=${tune.pattern} onChange=${e=>change({pattern:e.target.value})}>
+        <option value="theme">Как в теме</option><option value="grid">Сетка</option><option value="stars">Звёзды</option><option value="plain">Однотонный</option>
+      </select></label>
+      <label className="set-row">Скругление <input type="range" min="0" max="18" value=${tune.radius} onInput=${e=>change({radius:Number(e.target.value)})}/></label>
+      <div className="flex flex-wrap gap-2"><${CopyBtn} text=${share}>Копировать код темы<//>
+        <button type="button" className="btn sm" onClick=${()=>{set({themeTune:null});setMessage('Восстановлен исходный вид.');}}>Сбросить свою тему</button></div>
+      <label>Код темы <input className="fld" value=${code} onInput=${e=>setCode(e.target.value)} maxLength="512"/></label>
+      <div><button type="button" className="btn sm" onClick=${importCode}>Импортировать тему</button></div>
+      ${message?html`<p role="status">${message}</p>`:null}
+    </div>
+  </details>`;
 }
 function SettingsModal({prefs, setPrefs, onClose, onGuide}){
   const [section,setSection]=useState('appearance');
@@ -2270,7 +2389,7 @@ function SettingsModal({prefs, setPrefs, onClose, onGuide}){
         <div className="theme-grid">${THEMES.map(t=>{
           const active=(prefs.theme||'gold')===t.id;
           return html`<button key=${t.id} className="theme-b" data-preview=${t.id} type="button"
-              aria-pressed=${active} onClick=${()=>{Sfx.setTheme(t.id);Sfx.play('bid');set({theme:t.id});}}>
+              aria-pressed=${active} onClick=${()=>{Sfx.setTheme(t.id);Sfx.play('bid');set({theme:t.id,themeTune:null});}}>
             <span className="theme-cover" aria-hidden="true"></span>
             <span className="theme-name">${t.name}${active?html`<span className="theme-check" aria-hidden="true">✓</span>`:null}</span>
           </button>`;
@@ -2279,6 +2398,22 @@ function SettingsModal({prefs, setPrefs, onClose, onGuide}){
           <span className="set-l">Снег на фоне</span>
           <${Seg} value=${prefs.snow!==false} options=${onoff} onChange=${v=>set({snow:v})}/>
         </div>`:null}
+        <details className="panel p-3 mt-2">
+          <summary className="panel-h cursor-pointer">Сезонная витрина</summary>
+          <div className="flex flex-wrap gap-2 mt-2">
+            ${[{id:'street',label:'Новый год под фонарём'},{id:'city',label:'Новый год в городе'}].map(scene=>
+              html`<button key=${scene.id} type="button" className="btn sm" aria-pressed=${prefs.theme==='winter'&&prefs.winterScene===scene.id}
+                onClick=${()=>set({theme:'winter',winterScene:scene.id,themeTune:null})}>${scene.label}</button>`)}
+          </div>
+        </details>
+        <div className="dg-theme-sample panel p-3"><span className="panel-h">Предпросмотр</span><span className="btn gold" aria-hidden="true">Играть</span></div>
+        ${prefs.theme==='winter'?html`<div className="set-row"><span className="set-l">Фон главной</span>
+          <${Seg} value=${prefs.winterScene} options=${[{v:'street',l:'Под фонарём'},{v:'city',l:'Город'}]} onChange=${v=>set({winterScene:v})}/>
+        </div>`:null}
+        <div className="set-row"><span className="set-l">Плотность интерфейса</span>
+          <${Seg} value=${prefs.density} options=${[{v:'normal',l:'Обычная'},{v:'compact',l:'Компактная'}]} onChange=${v=>set({density:v})}/></div>
+        <div className="set-row"><span className="set-l">Лента ходов</span><${Seg} value=${prefs.timeline!==false} options=${onoff} onChange=${v=>set({timeline:v})}/></div>
+        <${ThemeEditor} prefs=${prefs} set=${set}/>
         <div className="set-row"><span className="set-l">Анимации</span><${Seg} value=${prefs.anim!==false} options=${onoff} onChange=${v=>set({anim:v})}/></div>
       </section>`:null}
       ${section==='sound'?html`<section className="dg-settings-content" aria-label="Настройки звука">
@@ -2790,7 +2925,13 @@ const MODE_EXAMPLES={
   budget:'У каждого по 3 200 душ. Можно взять один предмет III тира или четыре I тира.',
   cards:'В обычном матче трижды отметь опасного противника и засчитай действия после игры.'
 };
-function Hub({onOpen,onGuide}){
+const MODE_FACTS={
+  draft:'2 игрока · 4–12 раундов',auction:'2 игрока · 2–12 лотов',
+  guess:'Соло или вдвоём · 5–20 вопросов',budget:'2 игрока · 1 сборка на каждого',
+  cards:'Соло или вдвоём · до 5 заданий'
+};
+function Hub({onOpen,onGuide,onDecor}){
+  const {theme,decor}=useContext(PrefCtx);
   const [open, setOpen] = useState(-1);
   const modeCard = ({id,hint,path},poster=false) => html`<button key=${id}
       className=${cx('dg-mode',poster&&'dg-mode-poster')} data-mode=${id} type="button" onClick=${()=>onOpen(id)}>
@@ -2799,6 +2940,7 @@ function Hub({onOpen,onGuide}){
     </span>
     <span className="dg-mode-copy">
       <strong>${GAME_NAME[id]}</strong><span className="dg-mode-hint">${hint}</span>
+      ${MODE_FACTS[id]?html`<span className="dg-mode-facts">${MODE_FACTS[id]}</span>`:null}
       ${poster?html`<span className="dg-mode-action" aria-hidden="true">${id==='draft'?'Играть':null}
         <svg viewBox="0 0 20 20"><path d="M3 10h13m-5-5 5 5-5 5"/></svg>
       </span>`:null}
@@ -2807,11 +2949,12 @@ function Hub({onOpen,onGuide}){
   return html`<div className="dg-home">
     <section className="dg-hero" aria-labelledby="dg-hero-title">
       <div className="dg-hero-copy">
-        <h1 id="dg-hero-title">Deadlock <span>Minigames</span></h1>
+        <h1 id="dg-hero-title"><strong className="dg-hero-word">Deadlock</strong> <span>Minigames</span></h1>
         <p>Выбери мини-игру, пригласи друга и собери билд для матча в Deadlock.</p>
         <div className="dg-actions">
           <button className="btn gold" onClick=${()=>onOpen('draft')}>Играть в слепой драфт</button>
           <button className="btn" onClick=${onGuide}>С чего начать</button>
+          ${theme==='winter'?html`<button type="button" className="btn" aria-pressed=${decor!==false} onClick=${onDecor}>Гирлянда</button>`:null}
         </div>
       </div>
     </section>
@@ -3374,6 +3517,7 @@ function OnlineSideRoom({path,hash,code,Board,settings,onlineSettings,onExit,onC
     <${SeriesPanel} series=${st.series} seats=${st.seats} me=${current.me}
       automatic=${path==='guess'} offline=${offline} dispatch=${dispatch}/>
     ${editor?html`<div className="dg-room-editor">${editor}</div>`:null}
+    <${RoomTimeline} mode=${hash} st=${st} seats=${st.seats}/>
     <${MatchSummary} mode=${hash} st=${st} seats=${st.seats}/>
     ${!lobby?html`<fieldset hidden=${paused} disabled=${paused} style=${{minWidth:0}}><${Board} key=${st.match||'first'} st=${paused?{...st,deadline:0}:st} controls=${[current.me]} dispatch=${a=>dispatch({...a,match:st.match})} onExit=${onExit} gameStatus=${path==='guess'||paused?null:status}/></fieldset>`:null}
   </div>`;
@@ -3650,29 +3794,35 @@ function CardsBoard({st, controls, dispatch, onExit}){
 }
 const caInitH = withHeroInit(caInit), caReduceH = reduceH(caReduce), CardsBoardH = withHero(CardsBoard);
 const PUBLIC_CHALLENGES=[
-  {title:'Собрать команду',task:'Дважды предложи союзникам собраться у ближайшей цели, если команда готова к драке.',target:2},
-  {title:'Продолжить атаку',task:'После выигранной драки помоги продвинуть ближайшую линию или забрать доступную цель.',target:1},
-  {title:'Предупредить союзников',task:'Трижды отметь опасного противника или направление, откуда может прийти атака.',target:3},
-  {title:'Подстраховать линию',task:'Отбей волну у своей базы, когда вашей команде нужно защищаться, и вернись к союзникам.',target:1},
-  {title:'Вернуться вместе',task:'Дважды отойди вместе с союзником из невыгодной драки и помоги ему безопасно вернуться к команде.',target:2},
-  {title:'Поддержать соседнюю линию',task:'В удобный момент помоги союзнику отбить давление на соседней линии.',target:1},
-  {title:'Сохранить преимущество',task:'После взятия цели помоги команде безопасно разойтись или отойти, если продолжать бой рискованно.',target:1}
+  {title:'Чистый старт',task:'К 10-й минуте набери 12 000 душ и умри не больше одного раза.',target:1},
+  {title:'Перехватчик',task:'Лично забери 8 вражеских сфер душ после добивания солдат.',target:8},
+  {title:'Отказано',task:'Лично сбей тяжёлый удар противника парированием трижды за матч.',target:3},
+  {title:'Свой маршрут',task:'Между 8-й и 15-й минутами лично зачисти по одному лагерю нейтралов на трёх разных участках карты.',target:3},
+  {title:'Вернулся живым',task:'Трижды выживи после урона от героя при здоровье ниже 15%. Засчитывай после выхода из боя, один раз за стычку.',target:3},
+  {title:'Линия под контролем',task:'Лично добей трёх солдат подряд без промаха по добиванию. Повтори на трёх разных волнах.',target:3},
+  {title:'Смена темпа',task:'К 15-й минуте лично добей 40 солдат и 12 нейтралов.',target:1},
+  {title:'Разгон без потерь',task:'Проведи любые 10 минут подряд без смертей и набери за этот отрезок хотя бы 10 000 душ.',target:1},
+  {title:'Ручная работа',task:'Лично добей тяжёлым ударом 15 солдат. Добивания способностями и оружием не считаются.',target:15},
+  {title:'Снайперский рывок',task:'Попади в голову героя и нанеси ему урон способностью в течение 3 секунд. Повтори в пяти разных стычках.',target:5},
+  {title:'Чистое отступление',task:'Трижды разорви контакт после урона от героя и вернись с полным здоровьем, не умерев по пути. Один раз за стычку.',target:3},
+  {title:'На своей линии',task:'К 12-й минуте лично добей 35 солдат и перехвати 6 вражеских сфер душ.',target:1}
 ];
 function PublicChallenges(){
-  const [run,setRun]=useState(()=>store.get('dg_public_challenges',null));
-  const save=next=>{store.set('dg_public_challenges',next);setRun(next);};
+  const [run,setRun]=useState(()=>store.get('dg_public_challenges_personal_v1',null));
+  const save=next=>{store.set('dg_public_challenges_personal_v1',next);setRun(next);};
   const draw=()=>{
     const options=PUBLIC_CHALLENGES.map((_,id)=>id).filter(id=>!run?.some(card=>card.id===id));
     save(shuffled(options).slice(0,3).map(id=>({id,count:0,skipped:false})));
   };
   return html`<section className="panel p-5 flex flex-col gap-4">
     <h1 className="dg-lobby-title">Испытания для матчмейкинга</h1>
-    <p className="muted">Выполняй задания по ходу обычного матча. Отмечай прогресс вручную, а если подходящего момента не было, пропусти карточку.</p>
+    <p className="muted">Три личных испытания на один обычный матч. Засчитывай только свои действия. Прогресс отмечается вручную.</p>
     ${run?html`<ul className="grid gap-3 md:grid-cols-3">${run.map((card,index)=>{
       const challenge=PUBLIC_CHALLENGES[card.id];
       const change=patch=>save(run.map((entry,i)=>i===index?{...entry,...patch}:entry));
       return html`<li key=${card.id} className="panel p-4 flex flex-col gap-3">
         <h2 className="panel-h">${challenge.title}</h2><p className="muted">${challenge.task}</p>
+        <progress aria-label=${challenge.title} max=${challenge.target} value=${card.count}></progress>
         <span className="chip" role="status">${card.skipped?'Пропущено':card.count===challenge.target?'Выполнено':card.count+' / '+challenge.target}</span>
         ${card.skipped?html`<button type="button" className="btn sm" onClick=${()=>change({skipped:false})}>Вернуть</button>`:
           html`<div className="flex flex-wrap gap-2">
@@ -3884,11 +4034,16 @@ const BG_FX = {
   neon:(x, y) => { ptRing(x, y, 'var(--gold)', 150, 0, true); ptRing(x, y, 'var(--soul)', 100, .12, true); ptBurst(x, y, {n:8, cls:'sq', col:'var(--soul)', dist:[40, 110], size:[4, 8], rot:90, dur:[.5, .9]}); },
   ocean:(x, y) => { ptBurst(x, y, {n:11, cls:'bub', col:'var(--soul)', ang:[-155, -25], dist:[60, 170], size:[8, 20], sc:1.4, dur:[1.1, 2]}); ptRing(x, y, 'var(--soul)', 90); },
   ruby:(x, y) => { ptMake('slash', x, y, {c:'var(--gold2)', w:'200px', rot:rr(-50, -20).toFixed(0) + 'deg', dur:'.45s'}, .45); ptBurst(x, y, {n:9, col:'#e8344f', ang:[50, 130], dist:[30, 90], grav:70, size:[3, 6], dur:[.7, 1.2]}); },
+  winter:(x, y) => {
+    ptBurst(x,y,{n:10,cls:'star',col:'#d7f4ff',size:[6,13],dist:[22,74],grav:24,rot:170,dur:[.65,1.05]});
+    ptBurst(x,y,{n:6,col:'#ffda8f',size:[2,4],dist:[16,52],dur:[.4,.7]});
+    ptRing(x,y,'#a7ddfa',75);
+  },
   toxic:(x, y) => { ptBurst(x, y, {n:16, cls:'sq', col:'var(--gold)', dist:[30, 110], size:[4, 9], dur:[.4, .85]}); ptMake('slash', x, y, {c:'var(--gold2)', w:'240px', rot:'0deg', dur:'.45s'}, .45); }
 };
 let bgLast = 0;
 function bgClick(e){
-  if (document.body.classList.contains('no-anim') || e.button > 0) return;
+  if (document.body.classList.contains('no-anim') || matchMedia('(prefers-reduced-motion: reduce)').matches || e.button > 0) return;
   const t = e.target; if (!t || !t.closest || t.closest('button,a,input,select,textarea,label,.panel,.card,.htile,.modal-bg,.tip,[role=dialog],[data-tip],.toast')) return;
   const now = Date.now(); if (now - bgLast < 90) return; bgLast = now;
   const f = BG_FX[document.documentElement.getAttribute('data-theme') || 'gold'] || BG_FX.gold;
@@ -3935,9 +4090,374 @@ function WinterSnow(){
     ${WINTER_FLAKES.map((style,i)=>html`<i key=${i} style=${style}></i>`)}
   </div>`;
 }
+const TEAM_MODES=['draft','auction','budget','cards'];
+function resultLink(title,headline,rows){
+  const payload=JSON.stringify({title,headline,rows:rows.map(row=>({label:row.label.slice(0,80),body:row.body.slice(0,550)}))});
+  return location.origin+location.pathname+'#result-'+encodeURIComponent(payload);
+}
+function PublicResult({route,onExit}){
+  let result=null;
+  try{
+    if(route.length>30000)throw Error();
+    const data=JSON.parse(decodeURIComponent(route.slice(8)));
+    const valid=(value,limit)=>typeof value==='string'&&value.length<=limit;
+    if(valid(data.title,80)&&valid(data.headline,100)&&Array.isArray(data.rows)&&data.rows.length<=6&&
+      data.rows.every(r=>valid(r?.label,80)&&valid(r?.body,550)))result=data;
+  }catch{}
+  return html`<section className="panel p-4 dg-winter-result">
+    <h1 className="dg-lobby-title">${result?.title||'Ссылка на результат'}</h1>
+    ${result?html`<p className="muted">${result.headline} · Поделился игрок</p>
+      ${result.rows.map((row,i)=>html`<p key=${i} className="mt-2"><strong>${row.label}</strong> · ${row.body}</p>`)}`:
+      html`<p className="muted">Ссылка повреждена.</p>`}
+    <button className="btn sm mt-3" type="button" onClick=${onExit}>На главную</button>
+  </section>`;
+}
+function TeamAuctionRound({lot,number,players,money,onSale}){
+  const {nameLang}=useContext(PrefCtx);
+  const [offers,setOffers]=useState([]);
+  const [entry,setEntry]=useState(''),[ready,setReady]=useState(false);
+  const side=offers.length===0?'A':'B', index=offers.length;
+  const passOnly=players[side].blocked;
+  const amount=Number(entry);
+  const submit=()=>{
+    if(!Number.isInteger(amount)||amount<0||amount>money[side]||(passOnly&&amount!==0))return;
+    if(index===0){setOffers([amount]);setEntry('');setReady(false);return;}
+    const first=offers[0], winner=first===amount?(number%2===0?'A':'B'):first>amount?'A':'B';
+    onSale(first===0&&amount===0?null:winner,Math.max(first,amount));
+  };
+  return html`<div className="grid gap-3">
+    <h2 className="panel-h">Лот ${number+1} · ${lot.name[nameLang]}</h2>
+    <p className="muted">Общие кошельки · A $${money.A} · B $${money.B}. Большая ставка выигрывает. При равной ненулевой ставке приоритет у ${number%2===0?'A':'B'}.</p>
+    <div><${Card} item=${lot}/></div>
+    <p>Ставка для ${players[side].name} · команда ${side}${passOnly?' · лот конфликтует со сборкой, введи 0':''}</p>
+    ${ready?html`<div className="flex flex-wrap gap-2"><label>Тайная ставка <input className="fld" inputMode="numeric" type="password" value=${entry} onInput=${e=>setEntry(e.target.value)}/></label>
+      <button className="btn gold" disabled=${!/^[0-9]{1,3}$/.test(entry)||amount>money[side]||(passOnly&&amount!==0)} onClick=${submit}>Подтвердить ставку</button></div>`:
+      html`<div><button className="btn gold" onClick=${()=>setReady(true)}>Открыть ввод для команды ${side}</button></div>`}
+  </div>`;
+}
+function TeamMatch({mode,onExit}){
+  const {nameLang,theme}=useContext(PrefCtx);
+  const [size,setSize]=useState(2),[roster,setRoster]=useState(null),[names,setNames]=useState({});
+  const [records,setRecords]=useState({}),[selected,setSelected]=useState([]),[round,setRound]=useState(0);
+  const [revealed,setRevealed]=useState(false),[offer,setOffer]=useState([]),[outcome,setOutcome]=useState('');
+  const [money,setMoney]=useState({A:100,B:100});
+  const total=mode==='draft'?3:1;
+  const ids=['A','B'].flatMap(side=>Array.from({length:size},(_,n)=>side+(n+1)));
+  const player=roster?.[round%roster.length];
+  const inventory=player?(records[player.id]||[]):[];
+  const pool=ITEMS.filter(item=>!item.missing);
+  const itemName=id=>BY_ID[id].name[nameLang];
+  const options=()=>shuffled(pool.filter(item=>!blockedSet(inventory).has(item.id))).slice(0,3);
+  const setWallet=()=>setMoney({A:100,B:100});
+  const start=()=>{
+    const players=Array.from({length:size},(_,i)=>['A','B'].map(side=>{
+      const id=side+(i+1);return {id,name:names[id]?.trim()||id};
+    })).flat();
+    setRoster(players);
+    setRecords(mode==='cards'?Object.fromEntries(players.map(p=>[p.id,shuffled(CA_DECK.map((_,i)=>i)).slice(0,3)])):{});
+    setRound(0);setSelected([]);setRevealed(false);setOutcome('');
+    if(mode==='draft')setOffer(options());
+    if(mode==='auction'){setWallet();setOffer(shuffled(pool).slice(0,size*2));}
+  };
+  const active=roster&&round<roster.length*total&&mode!=='cards';
+  const auctionPlayers=roster&&Object.fromEntries(['A','B'].map((side,i)=>{
+    const member=roster[2*(round%size)+i],owned=records[member.id]||[];
+    const lot=offer[round];
+    return [side,{...member,blocked:lot&&(blockedSet(owned).has(lot.id)||conflictsFor(owned,lot.id).length>0)}];
+  }));
+  const spent=selected.reduce((sum,id)=>sum+BY_ID[id].price,0);
+  const next=items=>{
+    const saved=[...inventory,...items];
+    setRecords(previous=>({...previous,[player.id]:saved}));
+    setRound(round+1);setSelected([]);setRevealed(false);
+    if(mode==='draft'){
+      const id=roster[(round+1)%roster.length].id;
+      const old=id===player.id?saved:records[id]||[];
+      const blocked=blockedSet(old);
+      setOffer(shuffled(pool.filter(item=>!blocked.has(item.id))).slice(0,3));
+    }
+  };
+  const rows=(roster||[]).map(p=>({label:p.name,body:(records[p.id]||[])
+    .map(id=>mode==='cards'?CA_DECK[id]?.t:itemName(id)).filter(Boolean).join(', ')||'Нет предметов'}));
+  return html`<section className="panel p-4 flex flex-col gap-4">
+    <header className="flex flex-wrap justify-between gap-2">
+      <h1 className="dg-lobby-title">${GAME_NAME[mode]} · команды</h1>
+      <button className="btn sm" type="button" onClick=${onExit}>Назад к режиму</button>
+    </header>
+    ${!roster?html`<div className="grid gap-3">
+      <p className="muted">Организатор вводит имена и ведёт партию на одном экране.</p>
+      <${Seg} value=${size} options=${[{v:2,l:'2 на 2'},{v:3,l:'3 на 3'}]} onChange=${setSize}/>
+      <div className="grid gap-3 sm:grid-cols-2">${['A','B'].map(side=>html`<fieldset key=${side} className="grid gap-2 panel p-3">
+        <legend>Команда ${side}</legend>
+        ${ids.filter(id=>id.startsWith(side)).map(id=>html`<label key=${id}>${id} <input className="fld" value=${names[id]||''}
+          maxLength="24" onInput=${e=>setNames({...names,[id]:e.target.value})}/></label>`)}
+      </fieldset>`)}</div><div><button className="btn gold" onClick=${start}>Начать командный матч</button></div>
+    </div>`:active&&mode==='auction'?html`<${TeamAuctionRound} key=${round}
+      number=${round} lot=${offer[round]} players=${auctionPlayers} money=${money}
+      onSale=${(side,amount)=>{
+        if(side){
+          const id=auctionPlayers[side].id;
+          setMoney({...money,[side]:money[side]-amount});
+          setRecords({...records,[id]:[...(records[id]||[]),offer[round].id]});
+        }
+        setRound(round+1);
+      }}/>`:active?html`<div className="grid gap-3">
+      <h2 className="panel-h">${player.name} · команда ${player.id[0]}${mode==='draft'?' · раунд '+(Math.floor(round/roster.length)+1):''}</h2>
+      ${!revealed?html`<div><button className="btn gold" onClick=${()=>setRevealed(true)}>Ход игрока</button></div>`:
+        mode==='draft'?html`<div><p>Выбери одну из трёх закрытых карт.</p>
+          <div className="cgrid mt-3">${offer.map((item,index)=>html`<${Card} key=${index} back=${true} n=${index+1} onClick=${()=>next([item.id])}/>`)}</div></div>`:
+        html`<div className="grid gap-3"><p>Осталось ${12000-spent} душ · предметов ${selected.length} из 8</p>
+          ${selected.length?html`<div className="flex flex-wrap gap-2">${selected.map(id=>html`<button key=${id} className="btn sm" onClick=${()=>setSelected(selected.filter(x=>x!==id))}>${itemName(id)} ×</button>`)}</div>`:null}
+          <button className="btn gold" disabled=${!selected.length} onClick=${()=>next(selected)}>Зафиксировать сборку</button>
+          <${ItemPicker} taken=${new Set(selected)} have=${selected} blocked=${new Set(ITEMS.filter(item=>
+            item.missing||selected.length>=8||item.price+spent>12000||blockedSet(selected).has(item.id)||
+            (item.active&&selected.filter(id=>BY_ID[id].active).length>=4)).map(item=>item.id))}
+            onPick=${id=>setSelected([...selected,id])}/>
+        </div>`}
+    </div>`:html`<div className="grid gap-3">
+      <h2 className="panel-h">Итоги команд</h2>
+      <div className="grid gap-3 sm:grid-cols-2">${['A','B'].map(side=>html`<section key=${side} className="panel p-3">
+        <h3 className="panel-h">Команда ${side}</h3>
+        ${roster.map((p,i)=>p.id[0]===side?html`<div key=${p.id} className="mt-2"><strong>${rows[i].label}</strong>
+          ${mode==='cards'?html`<ul>${(records[p.id]||[]).map(id=>html`<li key=${id}><b>${CA_DECK[id].t}</b> · ${CA_DECK[id].d}</li>`)}</ul>`:
+            html`<span> · ${rows[i].body}</span>`}</div>`:null)}
+      </section>`)}</div>
+      <${Seg} value=${outcome} options=${[{v:'Команда A победила',l:'Победа A'},{v:'Команда B победила',l:'Победа B'},{v:'Ничья',l:'Ничья'}]} onChange=${setOutcome}/>
+      <div className="flex flex-wrap gap-2">
+        <${CopyBtn} text=${resultLink(GAME_NAME[mode]+' · '+size+'×'+size,outcome||'Итоги команд',rows)}>Ссылка на результат<//>
+        <button className="btn sm" onClick=${()=>downloadMatchCard(GAME_NAME[mode],outcome||'Итоги команд',rows,theme)}>Скачать PNG</button>
+      </div>
+    </div>`}
+  </section>`;
+}
+const ACCOUNT_ERRORS={
+  ACCOUNT_REQUIRED:'Подтверди почту и войди в аккаунт.', PROFILE_REQUIRED:'Сначала сохрани профиль.',
+  INVALID_PROFILE:'Ник должен содержать от 3 до 24 букв, цифр или символов _ . -.',
+  PLAYER_NOT_FOUND:'Игрок не найден по этому нику или коду.',
+  INVITES_DISABLED:'Игрок не принимает приглашения или ещё не добавлен в друзья.',
+  INVITE_ROOM_UNAVAILABLE:'Для приглашения нужна твоя онлайн-комната со свободным местом.',
+  '23505':'Этот ник уже занят.'
+};
+const accountRpc=(action,data={})=>dgRpc('deadgames_profile',{p_action:action,p_data:data});
+function useAccount(){
+  const [user,setUser]=useState(null);
+  useEffect(()=>{
+    if(!dgClient)return;
+    let active=true;
+    const change=session=>{if(active)setUser(session?.user&&!session.user.is_anonymous?session.user:null);};
+    dgClient.auth.getSession().then(({data})=>change(data.session)).catch(()=>{});
+    const {data:{subscription}}=dgClient.auth.onAuthStateChange((_event,session)=>change(session));
+    return()=>{active=false;subscription.unsubscribe();};
+  },[]);
+  return user;
+}
+function AccountPanel({user,prefs,applyPrefs,mode,room,initialCode,onClose,onJoin}){
+  const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[message,setMessage]=useState('');
+  const [overview,setOverview]=useState(null),[profile,setProfile]=useState(null),[query,setQuery]=useState(initialCode||'');
+  const [busy,setBusy]=useState(false);
+  const close=useRef(null);
+  useEffect(()=>{
+    close.current?.focus();
+    const escape=e=>{if(e.key==='Escape')onClose();};
+    window.addEventListener('keydown',escape);
+    return()=>window.removeEventListener('keydown',escape);
+  },[]);
+  useEffect(()=>{
+    if(!user){setOverview(null);setProfile(null);return;}
+    let active=true;
+    const refresh=()=>accountRpc('overview').then(result=>{
+      if(!active)return;
+      setOverview(result);
+      setProfile(previous=>previous||result.profile||{nickname:'',avatar:'🎮',visible:true,invites:true});
+    }).catch(e=>{if(active)setMessage(ACCOUNT_ERRORS[e.message]||dgError(e));});
+    refresh();
+    const timer=setInterval(refresh,12000);
+    return()=>{active=false;clearInterval(timer);};
+  },[user?.id]);
+  const run=async action=>{
+    if(busy)return;
+    setBusy(true);setMessage('');
+    try{await action();}catch(e){setMessage(ACCOUNT_ERRORS[e.code]||ACCOUNT_ERRORS[e.message]||dgError(e));}
+    finally{setBusy(false);}
+  };
+  const act=(verb,data)=>run(async()=>{const result=await accountRpc(verb,data);setOverview(result);});
+  const authenticate=register=>run(async()=>{
+    const api=dgClient.auth;
+    const credentials={email:email.trim(),password};
+    const response=register?await api.signUp({...credentials,options:{emailRedirectTo:location.origin+location.pathname}}):
+      await api.signInWithPassword(credentials);
+    if(response.error)throw response.error;
+    setPassword('');
+    if(register&&!response.data.session)setMessage('Проверь почту. После подтверждения войди с этим паролем.');
+  });
+  const field=(name,value)=>setProfile({...profile,[name]:value});
+  const saveProfile=()=>run(async()=>{const result=await accountRpc('save',profile);setOverview(result);setProfile(result.profile);});
+  return html`<div className="modal-bg" onClick=${onClose}>
+    <section className="panel p-4 dg-settings" role="dialog" aria-modal="true" aria-label="Аккаунт Deadgames" onClick=${e=>e.stopPropagation()}>
+      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="panel-h">Аккаунт Deadgames</h2>
+        <button ref=${close} className="btn sm" onClick=${onClose}>Закрыть</button></div>
+      ${message?html`<p role="status" className="mt-2">${message}</p>`:null}
+      ${!user?html`<form className="mt-3 grid gap-2" onSubmit=${e=>{e.preventDefault();authenticate(false);}}>
+        <label>Почта <input className="fld" type="email" autoComplete="email" value=${email} onInput=${e=>setEmail(e.target.value)} required/></label>
+        <label>Пароль <input className="fld" type="password" autoComplete="current-password" value=${password} onInput=${e=>setPassword(e.target.value)} minLength="8" required/></label>
+        <div className="flex flex-wrap gap-2"><button className="btn gold" disabled=${busy||!dgClient}>Войти</button>
+          <button type="button" className="btn" disabled=${busy||!dgClient||!email.trim()||password.length<8} onClick=${()=>authenticate(true)}>Зарегистрироваться</button></div>
+      </form>`:html`<div className="mt-3 grid gap-3">
+        ${profile?html`<section className="panel p-3 grid gap-2">
+          <h3 className="panel-h">Профиль</h3>
+          <label>Ник <input className="fld" value=${profile.nickname} maxLength="24" onInput=${e=>field('nickname',e.target.value)}/></label>
+          <label>Аватар <select className="fld" value=${profile.avatar} onChange=${e=>field('avatar',e.target.value)}>
+            ${['🎮','❄️','🔮','🎲','⚡','🌙'].map(icon=>html`<option key=${icon}>${icon}</option>`)}</select></label>
+          <label><input type="checkbox" checked=${profile.visible} onChange=${e=>field('visible',e.target.checked)}/> Поиск по нику</label>
+          <label><input type="checkbox" checked=${profile.invites} onChange=${e=>field('invites',e.target.checked)}/> Принимать приглашения друзей</label>
+          <div><button className="btn gold" disabled=${busy||profile.nickname.trim().length<3} onClick=${saveProfile}>Сохранить профиль</button></div>
+        </section>`:null}
+        ${overview?.profile?html`<section className="grid gap-3">
+          <div className="panel p-3 grid gap-2">
+            <h3 className="panel-h">Друзья</h3>
+            <p className="muted">Твой код · ${overview.profile.friend_code}</p>
+            <div className="flex flex-wrap gap-2"><${CopyBtn} text=${location.origin+location.pathname+'#friend-'+overview.profile.friend_code}>Ссылка для друга<//></div>
+            <label>Ник, код или ссылка <input className="fld" value=${query} onInput=${e=>setQuery(e.target.value)} maxLength="300"/></label>
+            <div><button className="btn sm" disabled=${busy||!query.trim()} onClick=${()=>act('friend_request',{query:query.trim().split('#friend-').at(-1)})}>Отправить заявку</button></div>
+            ${(overview.friends||[]).map(friend=>html`<div key=${friend.id} className="flex flex-wrap items-center gap-2">
+              <span>${friend.avatar} ${friend.nickname}${friend.status==='sent'?' · ждёт ответа':''}</span>
+              ${friend.status==='incoming'?html`<button className="btn sm gold" disabled=${busy} onClick=${()=>act('friend_accept',{peer:friend.id})}>Принять</button>`:null}
+              ${friend.status==='accepted'&&room&&mode?html`<button className="btn sm" disabled=${busy} onClick=${()=>act('invite',{peer:friend.id,mode,code:room})}>Пригласить в комнату</button>`:null}
+              <button className="btn sm" disabled=${busy} onClick=${()=>act('friend_remove',{peer:friend.id})}>${friend.status==='incoming'?'Отклонить':'Удалить'}</button>
+            </div>`)}
+          </div>
+          <div className="panel p-3 grid gap-2">
+            <h3 className="panel-h">Приглашения в комнаты</h3>
+            ${overview.invites?.length?overview.invites.map(invite=>html`<div key=${invite.room+invite.sender} className="flex flex-wrap items-center gap-2">
+              <span>${invite.nickname} · ${GAME_NAME[DB_ROOM_MODES[invite.mode]]}</span>
+              <button className="btn sm gold" onClick=${()=>onJoin(DB_ROOM_MODES[invite.mode],invite.code)}>Открыть комнату</button>
+              <button className="btn sm" disabled=${busy} onClick=${()=>act('invite_remove',{peer:invite.sender,room:invite.room})}>Скрыть</button>
+            </div>`):html`<p className="muted">Приглашений пока нет.</p>`}
+          </div>
+          <div className="panel p-3 grid gap-2">
+            <h3 className="panel-h">История онлайн-матчей</h3>
+            ${overview.matches?.length?overview.matches.map(m=>html`<p key=${m.match_key}>
+              ${GAME_NAME[DB_ROOM_MODES[m.mode]||m.mode]} · ${m.summary.size?m.summary.size+'×'+m.summary.size:m.summary.opponent||'Соперник'} · ${new Date(m.finished_at).toLocaleDateString('ru-RU')}
+              ${m.summary.result?' · '+(m.summary.result==='D'?'ничья':m.summary.result===m.summary.seat?'победа':'поражение'):m.summary.score?' · '+m.summary.score.A+':'+m.summary.score.B:''}
+            </p>`):html`<p className="muted">Завершённые онлайн-матчи появятся здесь.</p>`}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button className="btn sm" disabled=${busy} onClick=${()=>run(async()=>{await accountRpc('preferences',prefs);setMessage('Настройки сохранены в аккаунте.');})}>Сохранить настройки в аккаунте</button>
+            <button className="btn sm" disabled=${busy||!Object.keys(overview.profile.preferences||{}).length}
+              onClick=${()=>{applyPrefs(overview.profile.preferences);setMessage('Настройки загружены.');}}>Загрузить настройки аккаунта</button>
+          </div>
+        </section>`:null}
+        <div><button className="btn sm" disabled=${busy} onClick=${()=>run(async()=>{const r=await dgClient.auth.signOut({scope:'local'});if(r.error)throw r.error;})}>Выйти из аккаунта</button></div>
+      </div>`}
+    </section>
+  </div>`;
+}
+function OnlineTeam({id,mode,onOpen,onExit}){
+  const {nameLang}=useContext(PrefCtx);
+  const [room,setRoom]=useState(null),[size,setSize]=useState(2),[nick,setNick]=useState(''),[error,setError]=useState('');
+  const [draft,setDraft]=useState([]),[bid,setBid]=useState(''),[busy,setBusy]=useState(false);
+  const writing=useRef(false),request=useRef(0);
+  const rpc=(action,data={})=>dgRpc('deadgames_team',{p_action:action,p_room:id||null,p:{...data,ver:CAT_VER}});
+  useEffect(()=>{
+    if(!id)return;
+    let closed=false,running=false;
+    const read=async()=>{
+      if(running||writing.current)return;
+      running=true;
+      const sequence=++request.current;
+      try{await dgUser();const next=await rpc('read');if(!closed&&sequence===request.current)setRoom(next);}
+      catch(e){if(!closed&&sequence===request.current)setError(dgError(e));}
+      finally{running=false;}
+    };
+    read();const t=setInterval(read,2200);
+    return()=>{closed=true;clearInterval(t);};
+  },[id]);
+  useEffect(()=>setBid(''),[room?.turn]);
+  const send=async(action,data)=>{
+    if(writing.current)return;
+    writing.current=true;++request.current;setBusy(true);setError('');
+    try{
+      await dgUser();
+      const next=await rpc(action,data);
+      if(action==='create')onOpen('team-online-'+next.id);
+      else setRoom(next);
+    }catch(e){setError(dgError(e));}
+    finally{writing.current=false;setBusy(false);}
+  };
+  const buildCost=draft.reduce((n,id)=>n+BY_ID[id].price,0), excluded=blockedSet(draft);
+  const actives=draft.filter(id=>BY_ID[id].active).length;
+  const submitBuild=()=>send('build',{ids:draft});
+  const ready=room?.ready?.includes(room.me);
+  const isDraft=room?.mode==='draft',isAuction=room?.mode==='auction',isBudget=room?.mode==='budget';
+  const turn=room?.turn||0;
+  const active=isDraft?room?.slot*2+(room?.side==='B'?1:0)===turn%(room.size*2):room?.slot===turn%room?.size;
+  const rows=(room?.players||[]).map(player=>({label:player.nick,body:(room.records?.[player.uid]||[])
+    .map(item=>room.mode==='cards'?CA_DECK[item]?.t:BY_ID[item].name[nameLang]).filter(Boolean).join(', ')||'—'}));
+  const headline=room?.outcome==='D'?'Ничья':room?.outcome?'Победа команды '+room.outcome:'Итоги команд';
+  return html`<section className="panel p-4 flex flex-col gap-3">
+    <header className="flex flex-wrap justify-between gap-2"><h1 className="dg-lobby-title">Командный онлайн${mode||room?' · '+GAME_NAME[mode||room.mode]:''}</h1>
+    <button className="btn sm" onClick=${onExit}>Назад</button></header>
+    ${error?html`<p role="alert" className="err">${error}</p>`:null}
+    ${!id?html`<div className="grid gap-2"><label>Твой ник <input className="fld" maxLength="24" value=${nick} onInput=${e=>setNick(e.target.value)}/></label>
+      <${Seg} value=${size} options=${[{v:2,l:'2 на 2'},{v:3,l:'3 на 3'}]} onChange=${setSize}/>
+      <div><button className="btn gold" disabled=${busy} onClick=${()=>send('create',{mode,size,nick})}>Создать командную комнату</button></div></div>`:
+      !room?html`<p className="muted">Подключаемся к комнате…</p>`:
+      !room.joined?html`<div className="grid gap-2"><p>Формат ${room.size}×${room.size}</p>
+        <label>Твой ник <input className="fld" maxLength="24" value=${nick} onInput=${e=>setNick(e.target.value)}/></label>
+        <div className="flex gap-2">${['A','B'].map(side=>html`<button key=${side} className="btn gold" disabled=${busy||room.phase!=='lobby'}
+          onClick=${()=>send('join',{side,nick})}>В команду ${side}</button>`)}</div></div>`:
+      html`<div className="grid gap-3">
+        <div className="grid gap-2 sm:grid-cols-2">${['A','B'].map(side=>html`<section key=${side} className="panel p-3">
+          <h2 className="panel-h">Команда ${side}</h2>
+          ${room.players.filter(p=>p.side===side).map(p=>html`<div className="flex flex-wrap items-center gap-2" key=${p.uid}>
+            <span>${p.nick}${p.uid===room.me?' · ты':''}</span>
+            ${room.host&&room.phase==='lobby'?html`<select className="fld" aria-label=${'Место игрока '+p.nick} disabled=${busy}
+              value=${p.side+p.slot} onChange=${e=>send('swap',{uid:p.uid,side:e.target.value[0],slot:Number(e.target.value[1])})}>
+              ${['A','B'].flatMap(team=>Array.from({length:room.size},(_,i)=>html`<option key=${team+i} value=${team+i}>${team} ${i+1}</option>`))}
+            </select>`:null}</div>`)}
+        </section>`)}</div>
+        ${room.phase==='lobby'?html`<div className="flex flex-wrap gap-2">
+          <${CopyBtn} text=${location.origin+location.pathname+'#team-online-'+id}>Ссылка на комнату<//>
+          ${room.host?html`<button className="btn gold" disabled=${busy||room.players.length!==2*room.size} onClick=${()=>send('start',{})}>Начать онлайн-матч</button>`:null}</div>`:null}
+        ${room.phase==='play'&&isDraft?html`<div><h2 className="panel-h">Раунд ${Math.floor(turn/(2*room.size))+1}</h2>
+          ${active?html`<div className="cgrid mt-2">${Array.from({length:room.offerCount||0},(_,choice)=>
+            html`<${Card} key=${choice} back=${true} n=${choice+1} onClick=${busy?undefined:()=>send('choose',{turn,choice})}/>`)}</div>`:
+            html`<p className="muted">Другой игрок выбирает карту.</p>`}
+          <p className="mt-2">Твои предметы · ${rows.find((_,i)=>room.players[i].uid===room.me)?.body}</p>
+        </div>`:null}
+        ${room.phase==='play'&&isAuction?html`<div className="grid gap-2">
+          <h2 className="panel-h">Лот ${turn+1} · ${BY_ID[room.lot].name[nameLang]}</h2>
+          <p>Кошельки · A $${room.wallets.A} · B $${room.wallets.B}</p>
+          ${active&&!room.submitted?html`<form className="flex flex-wrap gap-2" onSubmit=${e=>{e.preventDefault();send('bid',{turn,amount:Number(bid)});}}>
+            <label>Ставка <input className="fld" type="number" min="0" max=${room.wallets[room.side]} step="1" value=${bid} onInput=${e=>setBid(e.target.value)} required/></label>
+            <button className="btn gold" disabled=${busy||bid===''||!Number.isInteger(Number(bid))||Number(bid)<0||Number(bid)>room.wallets[room.side]}>Отправить ставку</button></form>`:
+            html`<p className="muted">Ожидаем ставки игроков текущего лота. Ноль означает пас.</p>`}
+        </div>`:null}
+        ${room.phase==='play'&&isBudget?ready?html`<p>Сборка принята. Ожидаем остальных.</p>`:
+          html`<div className="grid gap-2"><p>Осталось ${12000-buildCost} душ · предметов ${draft.length} из 8</p>
+            <div className="flex flex-wrap gap-2">${draft.map(id=>html`<button key=${id} className="btn sm" onClick=${()=>setDraft(draft.filter(x=>x!==id))}>${BY_ID[id].name[nameLang]} ×</button>`)}</div>
+            <div><button className="btn gold" disabled=${busy||!draft.length} onClick=${submitBuild}>Зафиксировать сборку</button></div>
+            <${ItemPicker} taken=${new Set(draft)} have=${draft}
+              blocked=${new Set(ITEMS.filter(item=>item.missing||draft.length>=8||item.price+buildCost>12000||
+                excluded.has(item.id)||item.active&&actives>=4).map(item=>item.id))}
+              onPick=${id=>setDraft([...draft,id])}/>
+          </div>`:null}
+        ${room.phase==='done'?html`<div className="grid gap-2">
+          <h2 className="panel-h">${headline}</h2>
+          ${rows.map((row,index)=>html`<div key=${room.players[index].uid}><strong>${row.label}</strong> · ${row.body}
+            ${room.mode==='cards'&&room.players[index].uid===room.me?html`<ul>${(room.records[room.me]||[]).map(item=>html`<li key=${item}>${CA_DECK[item]?.d}</li>`)}</ul>`:null}</div>`)}
+          ${room.host?html`<div className="flex gap-2">${['A','B','D'].map(value=>html`<button key=${value} className="btn sm" disabled=${busy}
+            onClick=${()=>send('outcome',{value})}>${value==='D'?'Ничья':'Победа '+value}</button>`)}</div>`:null}
+          <${CopyBtn} text=${resultLink(GAME_NAME[room.mode],headline,rows)}>Ссылка на результат<//>
+        </div>`:null}
+      </div>`}
+  </section>`;
+}
 function App(){
   const [prefs, setPrefsS] = useState(() => ({...PREF_DEF, ...store.get('bd_prefs2', {})}));
   const setPrefs = p => { setPrefsS(p); store.set('bd_prefs2', p); };
+  const [showAccount,setShowAccount]=useState(false);
+  const account=useAccount();
   const [showSet, setShowSet] = useState(false), [showRules, setShowRules] = useState(false);
   useEffect(() => { if (prefs.musicOn) Music.play(prefs.track, prefs.vol); else Music.stop(); }, [prefs.musicOn, prefs.track]);
   useEffect(() => { Music.vol(prefs.vol); }, [prefs.vol]);
@@ -3959,6 +4479,17 @@ function App(){
     LAST_THEME = id; root.setAttribute('data-theme', id); Sfx.setTheme(id);
     const mt = document.querySelector('meta[name="theme-color"]'); if (mt) mt.setAttribute('content', getComputedStyle(root).getPropertyValue('--bg').trim() || '#141311');
   }, [prefs.theme]);
+  useEffect(()=>{
+    const root=document.documentElement,tune=cleanThemeTune(prefs.themeTune);
+    root.dataset.density=prefs.density==='compact'?'compact':'normal';
+    root.dataset.winterScene=prefs.winterScene==='city'?'city':'street';
+    root.dataset.themePattern=tune.pattern;
+    root.dataset.decor=prefs.decor!==false?'on':'off';
+    for(const [key,value] of [['--dg-custom-accent',tune.accent],['--dg-custom-tone',tune.tone],
+      ['--dg-custom-radius',prefs.themeTune?tune.radius+'px':'']]){
+      if(value)root.style.setProperty(key,value);else root.style.removeProperty(key);
+    }
+  },[prefs.density,prefs.winterScene,prefs.themeTune,prefs.decor]);
   useEffect(() => installEggs(), []);
   useEffect(() => { const h = e => { if (e.target.closest && e.target.closest('.card:not(.banned)')) Sfx.play('tick'); }; document.addEventListener('click', h, true); return () => document.removeEventListener('click', h, true); }, []);
   const [conn, setConn] = useState('online');
@@ -3967,6 +4498,9 @@ function App(){
   const [route,setRoute]=useState(()=>location.hash);
   const [roomCode,setRoomCode]=useState(()=>savedRoomCode('draft',roomInvite('draft')));
   const game=gameFromHash(route);
+  const friendCode=/^#friend-([0-9a-f-]{36})$/i.exec(route)?.[1];
+  useEffect(()=>{if(friendCode)setShowAccount(true);},[friendCode]);
+
   useEffect(()=>{
     const changed=()=>{
       const next=location.hash;
@@ -4039,9 +4573,19 @@ function App(){
   };
 
   let body;
+  const teamMode=/^#team-(draft|auction|budget|cards)$/.exec(route)?.[1];
+  const resultRoute=route.startsWith('#result-');
+  const onlineTeam=/^#team-online-(draft|auction|budget|cards|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(route)?.[1];
+  const teamId=onlineTeam&&!TEAM_MODES.includes(onlineTeam)?onlineTeam:null;
+  const teamEntry=onlineTeam?(teamId?null:onlineTeam):null;
   const watchToken=/^#watch-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(route)?.[1];
   if(watchToken) body=html`<${WatchRoom} key=${watchToken} token=${watchToken} onExit=${()=>openGame(null)}/>`;
-  else if (!game) body = html`<${Hub} onOpen=${openGame} onGuide=${()=>setShowRules(true)}/>`;
+  else if(resultRoute) body=html`<${PublicResult} route=${route} onExit=${()=>openGame(null)}/>`;
+  else if(onlineTeam&&cat.status==='ready') body=html`<${OnlineTeam} key=${onlineTeam} id=${teamId} mode=${teamEntry} onOpen=${openGame} onExit=${()=>openGame(teamEntry)}/>`;
+  else if(onlineTeam) body=cat.status==='error'?html`<${CatalogError} err=${cat.err} onRetry=${loadCat}/>`:html`<${CatalogLoading}/>`;
+  else if(teamMode&&cat.status==='ready') body=html`<${TeamMatch} key=${teamMode} mode=${teamMode} onExit=${()=>openGame(teamMode)}/>`;
+  else if(teamMode) body=cat.status==='error'?html`<${CatalogError} err=${cat.err} onRetry=${loadCat}/>`:html`<${CatalogLoading}/>`;
+  else if (!game) body = html`<${Hub} onOpen=${openGame} onGuide=${()=>setShowRules(true)} onDecor=${()=>setPrefs({...prefs,decor:prefs.decor===false})}/>`;
   else if (cat.status === 'loading') body = html`<${CatalogLoading}/>`;
   else if (cat.status === 'error') body = html`<${CatalogError} err=${cat.err} onRetry=${loadCat}/>`;
   else if (game === 'builds') body = html`<${Builds}/>`;
@@ -4059,6 +4603,11 @@ function App(){
   return html`<${PrefCtx.Provider} value=${game==='builds'?{...prefs,nameLang:'ru',descLang:'ru'}:prefs}><${TipHost}>
     ${prefs.theme==='winter'&&prefs.snow!==false&&prefs.anim!==false?html`<${WinterSnow}/>`:null}
     <div className="shell">
+      ${showAccount?html`<${AccountPanel} user=${account} prefs=${prefs}
+        applyPrefs=${value=>setPrefs({...PREF_DEF,...value})} initialCode=${friendCode}
+        mode=${Object.keys(DB_ROOM_MODES).find(key=>DB_ROOM_MODES[key]===game)} room=${game?roomInvite(game):null}
+        onJoin=${(target,code)=>{setShowAccount(false);openGame(target+'-'+code);}}
+        onClose=${()=>setShowAccount(false)}/>`:null}
       ${showRules ? html`<${RulesModal} guide=${showRules==='guide'} onClose=${() => setShowRules(false)} onOpen=${mode=>{setShowRules(false);openGame(mode);}}/>` : null}
       ${showSet ? html`<${SettingsModal} onGuide=${()=>{setShowSet(false);setShowRules('guide');}} prefs=${prefs} setPrefs=${setPrefs} onClose=${() => setShowSet(false)}/>` : null}
       <header className="dg-top">
@@ -4066,10 +4615,14 @@ function App(){
           <span className="dg-brand-mark" aria-hidden="true">${prefs.theme==='winter'?html`<span className="dg-winter-mark">❄</span>`:html`<${Soul} size=${17}/>`}</span>Deadgames
         </button>
         ${game ? html`<nav className="dg-breadcrumb" aria-label="Текущий раздел"><a href="#" onClick=${event=>{event.preventDefault();openGame(null);}}>Главная</a><span aria-hidden="true"> / </span><span>${GAME_NAME[game]}</span></nav>` : null}
-        <div className="dg-actions"><button className="btn sm" onClick=${()=>setShowRules(true)}>Как играть</button>
+        <div className="dg-actions"><button className="btn sm" onClick=${()=>setShowAccount(true)}>${account?'Профиль':'Аккаунт'}</button><button className="btn sm" onClick=${()=>setShowRules(true)}>Как играть</button>
           <button className="gear" onClick=${()=>setShowSet(true)} aria-label="Настройки" title="Настройки"><${GearIcon}/></button></div>
       </header>
       ${cat.stale ? html`<div className="panel p-3 mb-3 flex flex-wrap items-center justify-between gap-2"><span className="muted" style=${{fontSize:'13px'}}>Не удалось обновить каталог. Используется сохранённая копия от ${new Date(cat.t).toLocaleDateString('ru-RU')}.</span><button className="btn sm" onClick=${loadCat}>Обновить</button></div>` : null}
+      ${!teamMode&&TEAM_MODES.includes(game)&&route==='#'+game?html`<div className="mb-3">
+        <a className="btn sm" href=${'#team-'+game}>Командный формат 2×2 / 3×3</a>
+        <a className="btn sm ml-2" href=${'#team-online-'+game}>Командный онлайн</a>
+      </div>`:null}
       <div key=${game || 'hub'} className="view-in" data-game=${watchToken?'watch':game||'hub'}>${body}</div>
       <${Footer}/>
     </div>

@@ -1236,15 +1236,6 @@ html[data-theme="winter"] [data-game="roulette"] { --mode-image: url("assets/win
 html[data-theme="winter"] .dg-mode[data-mode="builds"],
 html[data-theme="winter"] [data-game="builds"] { --mode-image: url("assets/winter/builds.webp"); }
 html[data-theme="winter"] [data-game="watch"] { --mode-image: url("assets/winter/lantern.webp"); }
-html[data-theme="winter"] .view-in:not([data-game="hub"])::before {
-  content:"";
-  display: block;
-  height: clamp(46px,7vw,94px);
-  margin-bottom: 12px;
-  border: 1px solid #7999b087;
-  border-radius: 4px 10px 4px 4px;
-  background: linear-gradient(90deg,#0a1422ef,#17304766 46%,#0a142220 74%),var(--mode-image) right 43% / auto 260% no-repeat,#132739;
-}
 html[data-theme="winter"] .dg-room-lobby-head,
 html[data-theme="winter"] .dg-match-heading,
 html[data-theme="winter"] .dg-auction-heading,
@@ -1286,3 +1277,110 @@ html[data-theme="winter"] .foot { border-top-color: #7999b080; }
 @media (prefers-reduced-motion: reduce) {
   .dg-winter-snow { display: none; }
 }
+
+/* Seasonal art sits inside each page heading. */
+html[data-theme="winter"] .view-in:not([data-game="hub"]) .dg-lobby-title,
+html[data-theme="winter"] .view-in:not([data-game="hub"]) .hero {
+  min-height: 82px;
+  padding: 15px 30% 15px 18px;
+  margin-bottom: 7px;
+  border: 1px solid #7999b08c;
+  border-radius: 4px 10px 4px 4px;
+  background: linear-gradient(90deg,#122336 0%,#122336 59%,#12233618 100%),
+    var(--mode-image) right center / auto 220% no-repeat,#122336;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+html[data-theme="winter"],.theme-b[data-preview="winter"] { --dg-hero-scene:url("assets/winter/city-holiday.webp"); }
+html[data-theme="winter"] .dg-faq-heading {
+  background: linear-gradient(0deg,#0b1824ce,transparent 48%),
+    url("assets/winter/faq-holiday.webp") center/cover no-repeat;
+}
+.dg-hero-word { display:inline-block; font:inherit; }
+html[data-theme="winter"] .dg-hero-word { position:relative; }
+html[data-theme="winter"] .dg-hero-word::before {
+  content:"";
+  position:absolute;
+  top:.06em;
+  left:0;
+  right:0;
+  height:.18em;
+  pointer-events:none;
+  background:radial-gradient(ellipse at 50% 20%,#fff 36%,#c6eaff 59%,transparent 65%) repeat-x 0 0/.34em 100%;
+  filter:drop-shadow(0 2px 2px #38556f);
+}
+html[data-theme="winter"] .dg-hero-copy::after {
+  content:"";
+  position:absolute;
+  inset:4px 14px auto;
+  height:7px;
+  background:radial-gradient(circle at 5px 3px,#ffd788 0 2px,transparent 4px) repeat-x 0 0/26px 7px;
+  filter:drop-shadow(0 0 5px #fca34d);
+  pointer-events:none;
+}
+@media (prefers-reduced-motion:no-preference) {
+  body:not(.no-anim) .dg-hero-copy::after { animation:dg-winter-lights 3.2s ease-in-out infinite alternate; }
+  html[data-theme="winter"] body:not(.no-anim) .dg-mode:hover .dg-mode-icon {
+    animation:dg-ice-jump .65s cubic-bezier(.2,.7,.2,1);
+  }
+  html[data-theme="winter"] .dg-winter-snow i:nth-child(5n) { box-shadow:0 0 7px #b2e9ff; }
+}
+@keyframes dg-winter-lights { from {opacity:.45} to {opacity:1} }
+@keyframes dg-ice-jump { 35% { transform:translateY(-5px) rotate(-8deg); } 70% { transform:rotate(5deg); } }
+
+html[data-theme="graphite"],.theme-b[data-preview="graphite"] { --dg-hero-scene:url("assets/redesign/noir-city.webp"); }
+html[data-theme="graphite"] body { background:repeating-linear-gradient(172deg,#ffffff08 0 1px,transparent 1px 11px),radial-gradient(ellipse at top,#3d3433,var(--bg) 66%); }
+html[data-theme="sapphire"] body { background:repeating-linear-gradient(135deg,#89caff14 0 1px,transparent 1px 51px),radial-gradient(ellipse at 75% 0,#1e4a6b,var(--bg) 65%); }
+html[data-theme="jade"] body { background:radial-gradient(ellipse at 15% 22%,#4175596d,transparent 42%),radial-gradient(ellipse at 87% 52%,#376e4c55,transparent 48%),var(--bg); }
+html[data-theme="violet"] body { background:radial-gradient(circle at 2px 2px,#d6a8f333 1px,transparent 2px) 0 0/42px 42px,radial-gradient(ellipse at top,#482355,var(--bg) 70%); }
+html[data-theme="sand"] body { background:repeating-radial-gradient(ellipse at 35% 160%,transparent 0 26px,#e4b5781a 27px 29px,transparent 31px 78px),var(--bg); }
+html[data-theme="indigo"] body { background:radial-gradient(circle at 71% -10%,#656bc96e,transparent 35%),radial-gradient(circle at 22% 32%,#4d40836b,transparent 34%),var(--bg); }
+html[data-theme="neon"] body { background:linear-gradient(90deg,#ff6bc424 1px,transparent 1px) 0 0/61px 61px,linear-gradient(#7adbd81a 1px,transparent 1px) 0 0/61px 61px,radial-gradient(ellipse at top,#3f2055,var(--bg)); }
+html[data-theme="ocean"] body { background:repeating-radial-gradient(ellipse at 95% -60%,#75d9d216 0 3px,transparent 5px 53px),radial-gradient(ellipse at 10% 5%,#23576a,var(--bg) 70%); }
+html[data-theme="ruby"] body { background:repeating-linear-gradient(90deg,#f5798b15 0 2px,#0c02021f 3px 28px),radial-gradient(ellipse at top,#682d40,var(--bg)); }
+html[data-theme="toxic"] body { background:radial-gradient(ellipse at 5% 35%,#5f952559,transparent 38%),radial-gradient(ellipse at 86% 15%,#82a91847,transparent 45%),repeating-linear-gradient(128deg,#a2cb2c12 0 3px,transparent 5px 50px),var(--bg); }
+@media (prefers-reduced-motion:no-preference) {
+  html[data-theme="neon"] body:not(.no-anim) .dg-brand-mark { animation:dg-neon-breathe 3s ease-in-out infinite alternate; }
+  html[data-theme="ocean"] body:not(.no-anim) .dg-section-title::after { animation:dg-ocean-tide 5s ease-in-out infinite alternate; transform-origin:left; }
+  html[data-theme="ruby"] body:not(.no-anim) .dg-mode:hover { animation:dg-ruby-glow .65s ease-out; }
+  html[data-theme="toxic"] body:not(.no-anim) .dg-mode:hover .dg-mode-icon { animation:dg-toxic-haze .65s ease-out; }
+}
+@keyframes dg-neon-breathe { to{box-shadow:0 0 15px #ec75d87d} }
+@keyframes dg-ocean-tide { to{opacity:.45;transform:scaleX(.82)} }
+@keyframes dg-ruby-glow { 45%{box-shadow:0 0 22px #eb789863} }
+@keyframes dg-toxic-haze { 45%{filter:drop-shadow(0 0 9px #c4ff51)} }
+
+.dg-mode-facts { color:var(--mode-accent,var(--gold2)); font-size:.75rem; line-height:1.35; }
+.dg-theme-sample { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:10px; }
+html[data-theme="winter"][data-winter-scene="city"] { --dg-hero-scene:url("assets/winter/city.webp"); }
+html[data-decor="off"] .dg-hero-copy::after { display:none; }
+html[data-density="compact"] .dg-mode-poster { min-height:125px; }
+html[data-density="compact"] .dg-mode-copy { padding:8px; }
+html[data-density="compact"] .dg-draft-catalog .cgrid { grid-template-columns:repeat(auto-fill,minmax(min(82px,100%),1fr)); gap:8px 5px; }
+html[data-density="compact"] .dg-draft-catalog .cgrid .card { --cw:82px; }
+html[data-density="compact"] .dg-draft-catalog .cgrid .c-name { font-size:11px; }
+html[data-theme] .btn.gold { background:var(--dg-custom-accent,var(--gold2)); }
+html[data-theme][data-theme-pattern="grid"] body {
+  background:repeating-linear-gradient(90deg,#88c9ff18 0 1px,transparent 1px 48px),
+    repeating-linear-gradient(0deg,#88c9ff18 0 1px,transparent 1px 48px),var(--dg-custom-tone,var(--bg));
+}
+html[data-theme][data-theme-pattern="stars"] body {
+  background:radial-gradient(circle at 2px 2px,#daeeff75 1px,transparent 2px) 0 0/54px 54px,
+    var(--dg-custom-tone,var(--bg));
+}
+html[data-theme][data-theme-pattern="plain"] body { background:var(--dg-custom-tone,var(--bg)); }
+html[data-theme][data-theme-pattern="theme"][style*="--dg-custom-tone"] body {
+  background:radial-gradient(ellipse at 80% 0,var(--dg-custom-tone),transparent 55rem),var(--bg);
+}
+html[data-theme][style*="--dg-custom-radius"] :is(.dg-mode,.dg-theme-sample,.dg-settings,.dg-winter-result) {
+  border-radius:var(--dg-custom-radius);
+}
+html[data-theme="winter"] .dg-winter-result { border-color:#9dd9f5; background:linear-gradient(140deg,#193748,#122335); }
+html[data-theme="neon"] .dg-winter-result { border-color:#de92c4; background:repeating-linear-gradient(0deg,#261a351f 0 2px,transparent 2px 5px),#281e38; }
+html[data-theme="graphite"] .dg-winter-result { border:3px double #cbb99b; background:#2b2623; }
+@media(prefers-reduced-motion:no-preference) {
+  body:not(.no-anim) .dg-winter-result[open]>p { animation:dg-summary-open .28s ease-out both; }
+  html[data-theme="neon"] body:not(.no-anim) .dg-winter-result[open]>p { animation-name:dg-neon-summary; }
+}
+@keyframes dg-summary-open { from { opacity:0;transform:translateY(5px) } }
+@keyframes dg-neon-summary { from {opacity:.45;transform:scale(.97)} to {opacity:1} }
