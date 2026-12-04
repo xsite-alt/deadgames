@@ -424,7 +424,7 @@ body.no-anim .rl-wheel{animation:none}
 .series-controls:not(.series-row)>*+*{margin-top:8px}
 @media(max-width:480px){.series-actions .btn,.series-controls>.btn{min-height:44px}}
 </style>
-<link rel="stylesheet" href="deadgames-redesign.css?v=20261204-noir">
+<link rel="stylesheet" href="deadgames-redesign.css?v=20261204-pulp">
 </head>
 <body>
 
@@ -2429,11 +2429,15 @@ function Hub({onOpen,onGuide}){
     <span className="dg-mode-art" aria-hidden="true">
       <span className="dg-mode-icon"><svg viewBox="0 0 24 24"><path d=${path}/></svg></span>
     </span>
-    <span className="dg-mode-copy"><strong>${GAME_NAME[id]}</strong><span>${hint}</span></span>
+    <span className="dg-mode-copy">
+      <strong>${GAME_NAME[id]}</strong><span className="dg-mode-hint">${hint}</span>
+      ${poster?html`<span className="dg-mode-action" aria-hidden="true">${id==='draft'?'Играть':null}
+        <svg viewBox="0 0 20 20"><path d="M3 10h13m-5-5 5 5-5 5"/></svg>
+      </span>`:null}
+    </span>
   </button>`;
   return html`<div className="dg-home">
     <section className="dg-hero" aria-labelledby="dg-hero-title">
-      <span className="dg-hero-frame" aria-hidden="true"></span>
       <div className="dg-hero-copy">
         <h1 id="dg-hero-title">Deadlock <span>Minigames</span></h1>
         <p>Выбери мини-игру, пригласи друга и собери билд для матча в Deadlock.</p>
