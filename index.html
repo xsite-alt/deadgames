@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Deadlock Minigames</title>
 <meta name="description" content="Мини-режимы для игры в Deadlock с друзьями: слепой драфт предметов, аукцион и другие. Выбери режим, собери билд и бейтесь 1 на 1 в игре.">
-<meta name="theme-color" content="#141219">
+<meta name="theme-color" content="#171318">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23141311'/%3E%3Cpath d='M32 6 58 32 32 58 6 32z' fill='%23e0c58a'/%3E%3Cpath d='M32 18 46 32 32 46 18 32z' fill='%23141311'/%3E%3Cpath d='M32 25 39 32 32 39 25 32z' fill='%237ec4d1'/%3E%3C/svg%3E">
 <!-- Превью ссылки (Telegram, Discord). Адрес сайта уже подставлен (deadlock-games.vercel.app), картинка og.png лежит рядом с index.html -->
@@ -176,65 +176,10 @@ html{min-height:100%}body{min-height:100vh;background-attachment:fixed,fixed,fix
 .faq-btn:focus-visible{outline:2px solid var(--gold2);outline-offset:-4px}.faq-btn .faq-q{margin:0}
 .faq-ch{color:var(--gold2);transition:transform .2s;font-size:14px}.faq-ch.o{transform:rotate(180deg)}.faq-body{padding:0 16px 14px}
 
-/* ===== темы оформления: свои цвета, фон, шрифт заголовков и звуки у каждой ===== */
+/* Общее поведение страницы и выделения текста. */
 .shell{position:relative;z-index:1}
-body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;opacity:0}
 ::selection{background:rgba(var(--acc),.38);color:var(--text)}
 html{scroll-behavior:smooth;scrollbar-color:var(--edge2) var(--bg)}
-@keyframes fxUp{from{background-position:0 0,40px 70px}to{background-position:0 -280px,40px -210px}}
-@keyframes fxSweep{from{background-position:120% 0}to{background-position:-20% 0}}
-@keyframes fxDrift{from{background-position:0 0,100% 0}to{background-position:100% 24px,0 -24px}}
-@keyframes fxSpin{to{transform:rotate(360deg)}}
-@keyframes fxWind{from{background-position:0 0,100px 60px}to{background-position:600px 200px,700px 260px}}
-@keyframes fxTwinkle{from{opacity:.12}to{opacity:1}}
-@keyframes fxGrid{from{background-position:0 0,0 0}to{background-position:0 56px,0 0}}
-@keyframes fxScan{from{background-position:0 -260px,0 0}to{background-position:0 110vh,0 0}}
-/* Золото: чёрный арт-деко, золотая пыль */
-html:not([data-theme]) body::before,html[data-theme="gold"] body::before{opacity:.55;background-image:radial-gradient(circle,rgba(240,217,160,.6) 1px,transparent 1.8px),radial-gradient(circle,rgba(224,197,138,.4) 1.4px,transparent 2.4px);background-size:140px 140px;animation:fxUp 46s linear infinite}
-/* Уголь: монохром, карбон и летящие угольки */
-html[data-theme="graphite"]{--bg:#0e0e0f;--bg2:#141415;--panel:#1c1c1e;--panel2:#252527;--edge:#38383b;--edge2:#5b5b60;--text:#ececec;--muted:#9c9ca2;--gold:#b9bcc4;--gold2:#eef0f4;--goldDim:#55565c;--acc:200,203,212;--btn1:#f2f3f6;--btn2:#9a9da6;--btn3:#fff;--btn4:#d4d6dc;--soul:#ff6a3a;--f-head:'Oswald','Arial Narrow',sans-serif;--hw:600;--hwb:600;--hls:.03em}
-html[data-theme="graphite"] body{background-image:radial-gradient(1000px 420px at 50% 118%,rgba(255,90,40,.2),transparent 70%),repeating-linear-gradient(45deg,rgba(255,255,255,.028) 0 3px,transparent 3px 6px),repeating-linear-gradient(-45deg,rgba(0,0,0,.4) 0 3px,transparent 3px 6px);background-size:auto;background-position:0 0}
-html[data-theme="graphite"] body::before{opacity:.85;background-image:radial-gradient(circle,rgba(255,130,60,.95) 1px,transparent 2px),radial-gradient(circle,rgba(255,80,30,.7) 1.6px,transparent 2.8px);background-size:140px 140px;animation:fxUp 20s linear infinite}
-/* Сапфир: холодные грани кристалла и блик */
-html[data-theme="sapphire"]{--bg:#070d1c;--bg2:#0b1530;--panel:#0f1d3d;--panel2:#142750;--edge:#1f3f7a;--edge2:#3a68b8;--text:#e3eeff;--muted:#8ba6d4;--gold:#3d9be9;--gold2:#8fcbff;--goldDim:#1e4f86;--acc:61,155,233;--btn1:#b5dcff;--btn2:#2f7fc9;--btn3:#d9eeff;--btn4:#7fbaf2;--soul:#6ad4ff;--f-head:'Cinzel','Playfair Display',Georgia,serif;--hw:600;--hwb:600;--hls:.03em}
-html[data-theme="sapphire"] body{background-image:conic-gradient(from 200deg at 22% 30%,transparent 0 30deg,rgba(61,155,233,.14) 30deg 80deg,transparent 80deg 150deg,rgba(143,203,255,.08) 150deg 210deg,transparent 210deg),conic-gradient(from 20deg at 80% 70%,transparent 0 40deg,rgba(61,155,233,.12) 40deg 90deg,transparent 90deg 170deg,rgba(143,203,255,.07) 170deg 230deg,transparent 230deg),linear-gradient(170deg,rgba(61,155,233,.09),transparent 45%);background-size:auto;background-position:0 0}
-html[data-theme="sapphire"] body::before{opacity:1;background-image:linear-gradient(115deg,transparent 42%,rgba(160,215,255,.09) 50%,transparent 58%);background-size:260% 100%;background-repeat:no-repeat;animation:fxSweep 11s ease-in-out infinite}
-/* Нефрит: бамбук и туман */
-html[data-theme="jade"]{--bg:#07130d;--bg2:#0c1d14;--panel:#102a1c;--panel2:#153523;--edge:#23563a;--edge2:#3d8a5e;--text:#e2f6ea;--muted:#8fbfa3;--gold:#3fc58a;--gold2:#9af0c6;--goldDim:#1f6b47;--acc:63,197,138;--btn1:#b8f5d6;--btn2:#2ea872;--btn3:#d8fbe8;--btn4:#7edcaf;--soul:#9af0c6;--f-head:'Cormorant Garamond','Playfair Display',Georgia,serif;--hw:700;--hwb:700;--hls:.01em}
-html[data-theme="jade"] body{background-image:radial-gradient(900px 420px at 50% -90px,rgba(63,197,138,.2),transparent 70%),repeating-linear-gradient(90deg,transparent 0 70px,rgba(63,197,138,.06) 70px 73px,transparent 73px 76px,rgba(0,0,0,.18) 76px 78px),repeating-linear-gradient(0deg,transparent 0 220px,rgba(154,240,198,.05) 220px 223px);background-size:auto;background-position:0 0}
-html[data-theme="jade"] body::before{opacity:1;background-image:radial-gradient(ellipse 520px 140px at 25% 30%,rgba(154,240,198,.11),transparent 70%),radial-gradient(ellipse 600px 160px at 75% 65%,rgba(154,240,198,.09),transparent 70%);background-size:130% 100%;background-repeat:no-repeat;animation:fxDrift 26s ease-in-out infinite alternate}
-/* Спиритизм: спиритический сеанс, кольца и призрачное свечение */
-html[data-theme="violet"]{--bg:#0f0a1a;--bg2:#160f26;--panel:#1f1535;--panel2:#291c45;--edge:#47307a;--edge2:#7550b8;--text:#efe6ff;--muted:#ae9ccf;--gold:#a56bf0;--gold2:#d6b3ff;--goldDim:#59338f;--acc:165,107,240;--btn1:#e4cfff;--btn2:#8a4fd6;--btn3:#f2e6ff;--btn4:#c59df5;--soul:#7dffc2;--f-head:'Cinzel','Playfair Display',Georgia,serif;--hw:600;--hwb:600;--hls:.03em}
-html[data-theme="violet"] body{background-image:radial-gradient(900px 500px at 50% 35%,rgba(165,107,240,.2),transparent 72%),repeating-radial-gradient(circle at 50% 38%,transparent 0 62px,rgba(165,107,240,.1) 62px 64px);background-size:auto;background-position:0 0}
-html[data-theme="violet"] body::before{inset:-40%;opacity:1;background:conic-gradient(from 0deg at 50% 50%,transparent 0,rgba(125,255,194,.07) 12%,transparent 25%,rgba(165,107,240,.1) 55%,transparent 70%);animation:fxSpin 120s linear infinite}
-/* Песок: тёплые дюны и ветер */
-html[data-theme="sand"]{--bg:#1f140f;--bg2:#291b14;--panel:#34231a;--panel2:#412d21;--edge:#6b4a35;--edge2:#a07750;--text:#f7e8d4;--muted:#c4a688;--gold:#e0a56a;--gold2:#f6cf9d;--goldDim:#85572b;--acc:224,165,106;--btn1:#f8d9ae;--btn2:#c98a4a;--btn3:#ffe8c9;--btn4:#ecb97c;--soul:#ffd79a}
-html[data-theme="sand"] body{background-image:radial-gradient(1100px 380px at 50% 112%,rgba(224,165,106,.3),transparent 70%),radial-gradient(800px 360px at 50% -80px,rgba(255,200,140,.12),transparent 70%),repeating-radial-gradient(ellipse 600px 90px at 30% 100%,transparent 0 28px,rgba(224,165,106,.05) 28px 30px),repeating-linear-gradient(172deg,rgba(224,165,106,.05) 0 2px,transparent 2px 24px);background-size:auto;background-position:0 0}
-html[data-theme="sand"] body::before{opacity:.65;background-image:radial-gradient(circle,rgba(255,215,154,.55) 1px,transparent 1.6px),radial-gradient(circle,rgba(224,165,106,.4) 1px,transparent 1.8px);background-size:200px 200px;animation:fxWind 30s linear infinite}
-/* Индиго: звёздное небо и сияние */
-html[data-theme="indigo"]{--bg:#080a1f;--bg2:#0e1230;--panel:#141a44;--panel2:#1b2358;--edge:#2f3a8c;--edge2:#5560d8;--text:#e8ebff;--muted:#9ba4e0;--gold:#7a85ff;--gold2:#b7beff;--goldDim:#3a44b0;--acc:122,133,255;--btn1:#d0d5ff;--btn2:#5963e8;--btn3:#e6e9ff;--btn4:#a2aaff;--soul:#c4a6ff;--f-head:'Rubik','Barlow',system-ui,sans-serif;--hw:500;--hwb:600;--hls:.01em}
-html[data-theme="indigo"] body{background-image:radial-gradient(800px 300px at 20% 0%,rgba(140,90,255,.28),transparent 70%),radial-gradient(700px 260px at 85% 10%,rgba(60,200,255,.16),transparent 70%),radial-gradient(1.2px 1.2px at 40px 60px,#fff,transparent),radial-gradient(1px 1px at 180px 140px,#cfd4ff,transparent),radial-gradient(1.5px 1.5px at 320px 90px,#fff,transparent),radial-gradient(1px 1px at 90px 300px,#cfd4ff,transparent),radial-gradient(1.3px 1.3px at 260px 340px,#fff,transparent);background-size:auto,auto,400px 400px,400px 400px,400px 400px,400px 400px,400px 400px;background-position:0 0}
-html[data-theme="indigo"] body::before{opacity:1;background-image:radial-gradient(1.6px 1.6px at 70px 120px,#fff,transparent),radial-gradient(1.4px 1.4px at 230px 40px,#bfc6ff,transparent),radial-gradient(1.8px 1.8px at 340px 260px,#fff,transparent);background-size:380px 380px;animation:fxTwinkle 4s ease-in-out infinite alternate}
-/* Неон: ретровейв, сетка и синтезаторный шрифт */
-html[data-theme="neon"]{--bg:#0a0514;--bg2:#10081f;--panel:#190d30;--panel2:#221242;--edge:#4b1f86;--edge2:#a03cff;--text:#f4eaff;--muted:#b496e0;--gold:#ff3df2;--gold2:#ff9cf8;--goldDim:#8a1f84;--acc:255,61,242;--btn1:#ffc2fb;--btn2:#e020d4;--btn3:#ffe0fd;--btn4:#ff7cf5;--soul:#27f4ff;--f-head:'Orbitron','Oswald',Arial,sans-serif;--hw:600;--hwb:600;--hls:.05em}
-html[data-theme="neon"] .hero-t{letter-spacing:.02em}
-html[data-theme="neon"] body{background-image:radial-gradient(520px 520px at 50% 58%,rgba(255,61,242,.28),transparent 70%),linear-gradient(180deg,#0a0514 0,#1a0838 58%,#2d0a52 100%);background-size:auto;background-position:0 0}
-html[data-theme="neon"] body::before{inset:56% -60% -60% -60%;opacity:.75;background-image:linear-gradient(rgba(255,61,242,.55) 1.5px,transparent 1.5px),linear-gradient(90deg,rgba(39,244,255,.45) 1.5px,transparent 1.5px);background-size:56px 56px;transform:perspective(380px) rotateX(64deg);transform-origin:50% 0;-webkit-mask-image:linear-gradient(to bottom,transparent,#000 35%);mask-image:linear-gradient(to bottom,transparent,#000 35%);animation:fxGrid 2.4s linear infinite}
-/* Океан: глубина, коралловый акцент и пузыри */
-html[data-theme="ocean"]{--bg:#041a1f;--bg2:#07262d;--panel:#0b343d;--panel2:#104450;--edge:#17636f;--edge2:#26a0ad;--text:#e0fbff;--muted:#8cc7d1;--gold:#ff8a73;--gold2:#ffbfb0;--goldDim:#b04a38;--acc:255,138,115;--btn1:#ffd3c9;--btn2:#ef6a50;--btn3:#ffe8e2;--btn4:#ff9f8b;--soul:#5ff0e6;--f-head:'Cormorant Garamond','Playfair Display',Georgia,serif;--hw:700;--hwb:700;--hls:.01em}
-html[data-theme="ocean"] body{background-image:radial-gradient(1000px 500px at 50% 120%,rgba(255,138,115,.14),transparent 70%),repeating-radial-gradient(ellipse 700px 120px at 50% 105%,transparent 0 36px,rgba(95,240,230,.07) 36px 38px),linear-gradient(180deg,rgba(95,240,230,.05),transparent 50%);background-size:auto;background-position:0 0}
-html[data-theme="ocean"] body::before{opacity:.8;background-image:radial-gradient(circle,transparent 4px,rgba(95,240,230,.4) 4.6px,transparent 6px),radial-gradient(circle,transparent 2.5px,rgba(180,255,250,.35) 3px,transparent 4.2px);background-size:140px 140px;animation:fxUp 30s linear infinite}
-/* Рубин: чёрно-красный, клинки и пульс сердца */
-html[data-theme="ruby"]{--bg:#12060a;--bg2:#1b090f;--panel:#280d16;--panel2:#33111d;--edge:#661a30;--edge2:#a8294a;--text:#fbe3e8;--muted:#c6909c;--gold:#e8344f;--gold2:#ff8fa0;--goldDim:#7c1830;--acc:232,52,79;--btn1:#ffb3c0;--btn2:#c91f3c;--btn3:#ffd5dc;--btn4:#f2607a;--soul:#ff6b86;--f-head:'Cinzel','Playfair Display',Georgia,serif;--hw:600;--hwb:600;--hls:.03em}
-html[data-theme="ruby"] body{background-image:radial-gradient(1000px 520px at 50% -100px,rgba(232,52,79,.22),transparent 70%),repeating-linear-gradient(115deg,transparent 0 140px,rgba(232,52,79,.06) 140px 143px,transparent 143px 146px,rgba(0,0,0,.25) 146px 150px);background-size:auto;background-position:0 0}
-html[data-theme="ruby"] body::before{opacity:1;background:radial-gradient(ellipse at 50% 50%,transparent 55%,rgba(0,0,0,.45) 100%)}
-/* Токсин: кислотный зелёный, полосы опасности и скан-линии */
-html[data-theme="toxic"]{--bg:#0a0f06;--bg2:#10170a;--panel:#18220e;--panel2:#202e12;--edge:#3b5a14;--edge2:#6aa11f;--text:#eefad8;--muted:#a3c274;--gold:#b6ff3b;--gold2:#d9ff8a;--goldDim:#5a8a14;--acc:182,255,59;--btn1:#e2ffa8;--btn2:#8fd41c;--btn3:#f2ffd0;--btn4:#c4f45f;--soul:#b6ff3b;--f-head:'Oswald','Arial Narrow',sans-serif;--hw:600;--hwb:600;--hls:.04em}
-html[data-theme="toxic"] body{background-image:radial-gradient(900px 420px at 50% 118%,rgba(182,255,59,.16),transparent 70%),repeating-linear-gradient(45deg,rgba(182,255,59,.045) 0 16px,transparent 16px 32px);background-size:auto;background-position:0 0}
-html[data-theme="toxic"] body::before{opacity:1;background-image:linear-gradient(180deg,transparent,rgba(182,255,59,.1) 50%,transparent),repeating-linear-gradient(0deg,rgba(0,0,0,.22) 0 1px,transparent 1px 3px);background-size:100% 260px,100% 100%;background-repeat:no-repeat,repeat;animation:fxScan 7s linear infinite}
-.theme-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.theme-grid .theme-b{justify-content:flex-start;padding:6px 10px;min-width:0;white-space:nowrap}
-.theme-b i{background:var(--sw1);box-shadow:inset -6px -6px 0 var(--sw2)}
-.theme-b{transition:transform .15s,border-color .2s}.theme-b:hover{transform:translateY(-2px)}
 /* общая полировка и анимации */
 button.btn:active:not(:disabled){transform:translateY(1px) scale(.98)}
 .hub-card.live:hover{background:radial-gradient(280px circle at var(--mx,50%) var(--my,-60%),rgba(var(--acc),.16),transparent 62%),linear-gradient(180deg,var(--panel2),var(--panel))}
@@ -251,8 +196,6 @@ button.btn:active:not(:disabled){transform:translateY(1px) scale(.98)}
 @keyframes soulfall{from{transform:translateY(0) rotate(45deg)}to{transform:translateY(112vh) rotate(405deg);opacity:.25}}
 .glitch{animation:glitch .16s steps(2) 8!important}
 @keyframes glitch{0%{transform:translate(0)}25%{transform:translate(-3px,1px);text-shadow:3px 0 #f0f,-3px 0 #0ff}50%{transform:translate(3px,-1px);text-shadow:-3px 0 #f0f,3px 0 #0ff}100%{transform:translate(0)}}
-.theme-b{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid var(--edge2);background:var(--bg2);color:var(--text);cursor:pointer;font-family:var(--f-display);letter-spacing:.06em;font-size:12px;text-transform:uppercase}
-.theme-b i{width:12px;height:12px;transform:rotate(45deg);display:inline-block}.theme-b.on{border-color:var(--gold2);box-shadow:inset 0 0 0 1px var(--gold2)}
 .cgrid{display:grid;grid-template-columns:repeat(auto-fill,104px);gap:16px 8px;justify-content:center}
 @media (max-width:640px){.cgrid{grid-template-columns:repeat(auto-fill,88px);gap:16px 6px}}
 /* сборки героев: сборка-закладка, обязательное и необязательное (синий фон, как в игре) */
@@ -481,7 +424,7 @@ body.no-anim .rl-wheel{animation:none}
 .series-controls:not(.series-row)>*+*{margin-top:8px}
 @media(max-width:480px){.series-actions .btn,.series-controls>.btn{min-height:44px}}
 </style>
-<link rel="stylesheet" href="deadgames-redesign.css?v=20261204-live">
+<link rel="stylesheet" href="deadgames-redesign.css?v=20261204-themes">
 </head>
 <body>
 
@@ -1835,10 +1778,10 @@ function CatalogError({err, onRetry}){
    Настоящие саундтреки Deadlock мы не вшиваем (авторские права). Свои mp3 можно добавить в FILE_TRACKS: {id:'my', name:'Мой трек', src:'music/my.mp3'}. */
 const FILE_TRACKS = [];
 const THEMES = [
-  {id:'gold', name:'Золото', sw:'#e0c58a', sw2:'#b8975a'}, {id:'graphite', name:'Уголь', sw:'#d4d6dc', sw2:'#ff6a3a'}, {id:'sapphire', name:'Сапфир', sw:'#3d9be9', sw2:'#8fcbff'},
-  {id:'jade', name:'Нефрит', sw:'#3fc58a', sw2:'#9af0c6'}, {id:'violet', name:'Спиритизм', sw:'#a56bf0', sw2:'#7dffc2'}, {id:'sand', name:'Песок', sw:'#e0a56a', sw2:'#6b4a35'},
-  {id:'indigo', name:'Индиго', sw:'#7a85ff', sw2:'#c4a6ff'}, {id:'neon', name:'Неон', sw:'#ff3df2', sw2:'#27f4ff'}, {id:'ocean', name:'Океан', sw:'#ff8a73', sw2:'#5ff0e6'},
-  {id:'ruby', name:'Рубин', sw:'#e8344f', sw2:'#661a30'}, {id:'toxic', name:'Токсин', sw:'#b6ff3b', sw2:'#3b5a14'}
+  {id:'gold',name:'Золото'}, {id:'graphite',name:'Уголь'}, {id:'sapphire',name:'Сапфир'},
+  {id:'jade',name:'Нефрит'}, {id:'violet',name:'Спиритизм'}, {id:'sand',name:'Песок'},
+  {id:'indigo',name:'Индиго'}, {id:'neon',name:'Неон'}, {id:'ocean',name:'Океан'},
+  {id:'ruby',name:'Рубин'}, {id:'toxic',name:'Токсин'}
 ];
 // Звуки у каждой темы свои: другой тембр, высота, «комната» (эхо) и тон фильтра.
 // lp: срез низких частот (чем меньше, тем глуше); echo: [задержка с, повтор]; tick/bid: [f1, f2, длит., форма, громкость, (f3 третья нота у bid)];
@@ -2014,8 +1957,19 @@ function SettingsModal({prefs, setPrefs, onClose}){
   const lang = [{v:'ru', l:'RU'}, {v:'en', l:'EN'}], onoff = [{v:true, l:'Вкл'}, {v:false, l:'Выкл'}];
   useEffect(() => { const k = e => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, []);
   return html`<div className="modal-bg" onClick=${onClose}>
-    <div className="panel p-5" style=${{width:'min(480px,100%)',maxHeight:'90vh',overflow:'auto'}} onClick=${e => e.stopPropagation()} role="dialog" aria-label="Настройки">
+    <div className="panel p-5 dg-settings" onClick=${e => e.stopPropagation()} role="dialog" aria-label="Настройки">
       <div className="flex items-center justify-between mb-2"><div className="panel-h" style=${{fontSize:'22px'}}>Настройки</div><button className="btn sm" onClick=${onClose}>Закрыть</button></div>
+      <section className="theme-section" aria-labelledby="theme-title">
+        <h2 id="theme-title" className="panel-h">Темы оформления</h2>
+        <div className="theme-grid">${THEMES.map(t=>{
+          const active=(prefs.theme||'gold')===t.id;
+          return html`<button key=${t.id} className="theme-b" data-preview=${t.id} type="button"
+            aria-pressed=${active} onClick=${()=>{Sfx.setTheme(t.id);Sfx.play('bid');set({theme:t.id});}}>
+            <span className="theme-cover" aria-hidden="true"><span className="theme-colors"><i></i><i></i></span></span>
+            <span className="theme-name">${t.name}${active?html`<span className="theme-check" aria-hidden="true">✓</span>`:null}</span>
+          </button>`;
+        })}</div>
+      </section>
       <div className="set-row"><span className="set-l">Названия предметов</span><${Seg} value=${prefs.nameLang} options=${lang} onChange=${v => set({nameLang:v})}/></div>
       <div className="set-row"><span className="set-l">Описания предметов</span><${Seg} value=${prefs.descLang} options=${lang} onChange=${v => set({descLang:v})}/></div>
       <div className="set-row"><span className="set-l">Музыка</span><${Seg} value=${prefs.musicOn} options=${onoff} onChange=${v => set({musicOn:v})}/></div>
@@ -2024,8 +1978,6 @@ function SettingsModal({prefs, setPrefs, onClose}){
       ${prefs.musicOn && prefs.track === 'yt' ? html`<div className="set-row"><span className="set-l">Трек плейлиста</span><span className="flex gap-2"><button className="btn sm" onClick=${() => Music.skip(-1)}>◀ Назад</button><button className="btn sm" onClick=${() => Music.skip(1)}>Дальше ▶</button></span></div>` : null}
       <div className="set-row"><span className="set-l">Громкость</span><input type="range" min="0" max="1" step="0.05" value=${prefs.vol} style=${{width:'200px'}} onChange=${e => set({vol:Number(e.target.value)})}/></div>
       <div className="set-row"><span className="set-l">Звуки (молоток, ставки, клики)</span><${Seg} value=${prefs.sfx !== false} options=${onoff} onChange=${v => set({sfx:v})}/></div>
-      <div className="set-row" style=${{display:'block'}}><span className="set-l">Оформление сайта (цвета, фон и звуки)</span>
-        <div className="theme-grid mt-2">${THEMES.map(t => html`<button key=${t.id} className=${cx('theme-b', (prefs.theme || 'gold') === t.id && 'on')} onClick=${() => { Sfx.setTheme(t.id); Sfx.play('bid'); set({theme:t.id}); }}><i style=${{'--sw1':t.sw, '--sw2':t.sw2}}></i>${t.name}</button>`)}</div></div>
       <div className="set-row"><span className="set-l">Анимации</span><${Seg} value=${prefs.anim !== false} options=${onoff} onChange=${v => set({anim:v})}/></div>
       <div className="mt-3"><button className="btn sm danger" onClick=${() => setPrefs({...PREF_DEF})}>Сбросить настройки</button></div>
     </div>
@@ -2443,6 +2395,7 @@ function Hub({onOpen,onGuide}){
   </button>`;
   return html`<div className="dg-home">
     <section className="dg-hero" aria-labelledby="dg-hero-title">
+      <span className="dg-hero-frame" aria-hidden="true"></span>
       <div className="dg-hero-copy">
         <h1 id="dg-hero-title">Deadlock <span>Minigames</span></h1>
         <p>Выбери мини-игру, пригласи друга и собери билд для матча в Deadlock.</p>
@@ -3358,7 +3311,7 @@ function App(){
   useEffect(() => { Sfx.setOn(prefs.sfx !== false); }, [prefs.sfx]);
   useEffect(() => {
     const id = THEMES.some(t => t.id === prefs.theme) ? prefs.theme : 'gold', root = document.documentElement;
-    if (LAST_THEME !== null && LAST_THEME !== id && !document.body.classList.contains('no-anim')){   // плавная смена темы: старый фон растворяется
+    if (LAST_THEME !== null && LAST_THEME !== id && !document.body.classList.contains('no-anim') && !window.matchMedia('(prefers-reduced-motion: reduce)').matches){   // плавная смена темы: старый фон растворяется
       const cs = getComputedStyle(document.body), ov = document.createElement('div');
       ov.className = 'theme-ov'; ov.style.backgroundColor = cs.backgroundColor; ov.style.backgroundImage = cs.backgroundImage; ov.style.backgroundSize = cs.backgroundSize; ov.style.backgroundPosition = cs.backgroundPosition;
       document.body.appendChild(ov); setTimeout(() => ov.remove(), 800);
