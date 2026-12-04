@@ -424,7 +424,7 @@ body.no-anim .rl-wheel{animation:none}
 .series-controls:not(.series-row)>*+*{margin-top:8px}
 @media(max-width:480px){.series-actions .btn,.series-controls>.btn{min-height:44px}}
 </style>
-<link rel="stylesheet" href="deadgames-redesign.css?v=20261204-match">
+<link rel="stylesheet" href="deadgames-redesign.css?v=20261204-rooms">
 </head>
 <body>
 
@@ -436,7 +436,7 @@ body.no-anim .rl-wheel{animation:none}
 <script src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.umd.js"></script>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.89.0/dist/umd/supabase.js"></script>
-<script src="deadgames-supabase.js?v=20261204-live-redesign"></script>
+<script src="deadgames-supabase.js?v=20261204-rooms"></script>
 <script id="logic">
 /* ======================= КАТАЛОГ ПРЕДМЕТОВ (динамическая загрузка) =======================
    Хардкода нет: при старте качаем предметы из Deadlock Assets API (сообщество датамайнеров) на английском и русском,
@@ -969,9 +969,9 @@ function RoomNotices({offline,error,wErr,clearErr,retry}){
   <//>`;
 }
 
-function SeriesSetup({cfg,setCfg}){
+function SeriesSetup({cfg,setCfg,label='Формат новой комнаты'}){
   return html`<div className="flex flex-col gap-2">
-    <div className="panel-h">Формат новой комнаты</div>
+    <div className="panel-h">${label}</div>
     <${Seg} value=${cfg.series?'series':'single'} onChange=${value=>setCfg({...cfg,series:value==='series'})}
       options=${[{v:'single',l:'Один матч'},{v:'series',l:'До двух побед'}]}/>
   </div>`;
@@ -1086,10 +1086,53 @@ function RoomNext({text,ready}){
   return text?html`<p className="muted room-next" role="status" data-ready=${!!ready}>${text}</p>`:null;
 }
 
+function RoomSettingsButton({title,cfg,series,settings,onlineSettings,dispatch,offline,replay=false,budget=false}){
+  const dialog=useRef(null);
+  const [draft,setDraft]=useState(null),[busy,setBusy]=useState(false),[failed,setFailed]=useState(false);
+  const budgetValue=budget?Math.min(BUILD_BUDGET_MAX,Math.max(BUILD_BUDGET_MIN,Math.round(cfg.budget/BUILD_BUDGET_STEP)*BUILD_BUDGET_STEP)):null;
+  const open=()=>{
+    setDraft({...cfg,series:!!series,...(budget?{budget:budgetValue}:{})});
+    setFailed(false);
+    dialog.current.showModal();
+  };
+  const save=async()=>{
+    setBusy(true);
+    setFailed(false);
+    try{
+      const result=await dispatch({t:replay?'room_replay':'room_config',cfg:draft,gameId:series?.gameId});
+      if(result===true)dialog.current?.close();
+      else setFailed(result||true);
+    }finally{setBusy(false);}
+  };
+  const label=replay?'Настройки реванша':'Настройки комнаты';
+  return html`<${Fragment}>
+    <button className="btn dg-config-open" type="button" disabled=${offline} onClick=${open}><${GearIcon}/> ${label}</button>
+    <dialog ref=${dialog} className="panel dg-config-dialog" aria-label=${label} onCancel=${e=>{if(busy)e.preventDefault();}}>
+      ${draft?html`<header className="dg-config-head">
+        <div><p className="muted">${title}</p><h2>${label}</h2></div>
+        <button className="btn sm" type="button" disabled=${busy} onClick=${()=>dialog.current.close()}>Закрыть</button>
+      </header>
+      <div className="dg-config-fields dg-config-scroll">
+        <fieldset disabled=${busy} className="dg-config-fields">
+          ${!replay?html`<${SeriesSetup} cfg=${draft} setCfg=${setDraft} label="Формат комнаты"/>`:null}
+          ${settings({cfg:draft,setCfg:setDraft})}
+          ${onlineSettings?onlineSettings({cfg:draft,setCfg:setDraft}):null}
+        </fieldset>
+        ${budget&&cfg.budget!==budgetValue?html`<p className="muted">Для новых правил бюджет округлён до ${budgetValue} душ.</p>`:null}
+        ${replay?html`<p className="muted">Игроки останутся в этой комнате. В режимах с героями их нужно будет выбрать снова.</p>`:null}
+      </div>
+      <footer className="dg-config-footer">
+        ${failed?html`<p role="alert" className="err">${failed===true?'Настройки не сохранены. Попробуй ещё раз.':failed}</p>`:null}
+        <button className="btn gold" type="button" disabled=${busy||offline} onClick=${save}>${busy?'Сохраняем…':replay?'Начать с этими настройками':'Сохранить настройки'}</button>
+      </footer>`:null}
+    </dialog>
+  <//>`;
+}
+
 /* ---------- настройки лобби ---------- */
 function SettingsPanel({cfg, setCfg, readOnly, online}){
   const seq = Array.from({length:cfg.rounds}, (_, i) => tierForRound(cfg, i + 1));
-  return html`<div className="flex flex-col gap-5">
+  return html`<div className="dg-config-fields">
     <div>
       <div className="flex items-baseline justify-between">
         <label className="panel-h" htmlFor="rounds">Количество раундов</label>
@@ -1202,8 +1245,12 @@ function useSupabaseRoom(code,readSnapshot,actionRpc){
 
   const dispatch=async payload=>{
     const prev=live.current;
+    const configuring=payload.t==='room_config'||payload.t==='room_replay';
     if(!prev||!refreshRoom.current) return;
-    if(!navigator.onLine){setWErr('Ход не отправлен. Повтори его, когда интернет вернётся.');return;}
+    if(!navigator.onLine){
+      if(configuring)return 'Нет подключения к интернету.';
+      setWErr('Ход не отправлен. Повтори его, когда интернет вернётся.');return;
+    }
     if(writing.current){
       if(payload.t==='start'||(payload.t==='config'&&queuedLobbyAction.current?.t!=='start')){
         queuedLobbyAction.current=payload;
@@ -1212,7 +1259,7 @@ function useSupabaseRoom(code,readSnapshot,actionRpc){
     }
     const read=refreshRoom.current;
     const action=crypto.randomUUID();
-    const send=revision=>dgRpc(actionRpc,{
+    const send=revision=>dgRpc(configuring?'deadgames_room_configure':actionRpc,{
       p_room:prev.id,p_action:action,p_revision:revision,p_payload:payload
     });
     writing.current=true;
@@ -1224,6 +1271,15 @@ function useSupabaseRoom(code,readSnapshot,actionRpc){
         const next=await read();
         if(!next||next.id!==prev.id) throw e;
         const before=prev.snapshot,after=next.snapshot;
+        if(configuring){
+          if(payload.t==='room_config'&&!before.seats.B&&after.seats.B
+            &&JSON.stringify(before.cfg||before.meta)===JSON.stringify(after.cfg||after.meta)
+            &&before.series?.gameId===after.series?.gameId){
+            await send(next.revision);
+            return true;
+          }
+          throw e;
+        }
         if(typeof payload.t==='string'&&payload.t.startsWith('series_')){
           const latest=after.series;
           if(!latest) throw e;
@@ -1262,7 +1318,9 @@ function useSupabaseRoom(code,readSnapshot,actionRpc){
           else if(payload.t!=='timeout') throw e;
         }
       }
+      return true;
     }catch(e){
+      if(configuring)return dgError(e);
       if(refreshRoom.current===read&&payload.t!=='timeout') setWErr(dgError(e));
     }finally{
       if(refreshRoom.current===read) await read();
@@ -1644,6 +1702,7 @@ function RoomLobby({session,code,onLeave}){
   const {meta, seats, mySeat} = session;
   const isHost = mySeat === 'A';
   const [cfg, setCfg] = useState({rounds:meta.rounds,mode:meta.mode,order:meta.order,hm:meta.hm||'same',itemBans:!!meta.itemBans});
+  const [formatBusy,setFormatBusy]=useState(false),[formatError,setFormatError]=useState('');
   const saveTimer=useRef(null);
   useEffect(()=>()=>clearTimeout(saveTimer.current),[]);
   const view = isHost ? cfg : meta;
@@ -1653,13 +1712,23 @@ function RoomLobby({session,code,onLeave}){
     saveTimer.current=setTimeout(()=>session.updateMeta(next),350);
   };
   const bIn = !!(seats.B && seats.B.uid);
+  const changeFormat=async next=>{
+    if(formatBusy||session.offline||next.series===!!session.series)return;
+    clearTimeout(saveTimer.current);
+    setFormatBusy(true);
+    setFormatError('');
+    try{
+      const result=await session.dispatch({t:'room_config',cfg:next});
+      if(result!==true)setFormatError(result||'Попробуй ещё раз.');
+    }finally{setFormatBusy(false);}
+  };
   return html`<div className="wide flex flex-col gap-4">
     <header><h1 className="dg-lobby-title">Слепой драфт</h1><p className="muted">Загадывайте предметы друг другу и выбирайте карты вслепую.</p></header>
     <div className="dg-lobby dg-draft-lobby">
       <aside className="dg-room-side" aria-label="Лобби">
         <${RoomToolbar} game="draft" code=${code} me=${mySeat} seats=${seats} onExit=${onLeave} lobby=${true}>
           <${RoomNext} ready=${isHost&&bIn&&!session.offline} text=${isHost?(bIn?'Соперник в комнате. Можно начать.':'Отправь другу ссылку из комнаты.'):'Хост проверяет настройки и запускает матч.'}/>
-          ${isHost?html`<button className="btn gold" disabled=${!bIn||session.offline}
+          ${isHost?html`<button className="btn gold" disabled=${!bIn||session.offline||formatBusy}
             onClick=${()=>{clearTimeout(saveTimer.current);session.start(cfg);}}>К выбору героев</button>`:null}
         <//>
       </aside>
@@ -1668,7 +1737,13 @@ function RoomLobby({session,code,onLeave}){
           <h2 className="panel-h">Настройки игры</h2>
           ${!isHost ? html`<span className="chip">настраивает хост</span>` : null}
         </div>
-        <${SettingsPanel} cfg=${view} setCfg=${change} readOnly=${!isHost} online=${true}/>
+        <div className="dg-config-fields">
+          ${isHost?html`<fieldset disabled=${formatBusy||session.offline}>
+            <${SeriesSetup} cfg=${{...cfg,series:!!session.series}} setCfg=${changeFormat} label="Формат комнаты"/>
+            ${formatError?html`<p role="alert" className="err">${formatError}</p>`:null}
+          </fieldset>`:html`<p className="muted">${session.series?'До двух побед':'Один матч'}</p>`}
+          <${SettingsPanel} cfg=${view} setCfg=${change} readOnly=${!isHost} online=${true}/>
+        </div>
       </section>
     </div>
   </div>`;
@@ -1684,6 +1759,9 @@ function OnlineRoom({code,onLeave,onCancel}){
     error=${s.error} retry=${s.retry} onExit=${s.loaded?onLeave:onCancel}/>`;
   const next=draftNext(s);
   const lobby=s.meta.status==='lobby';
+  const replay=s.board?.phase==='done'&&(!s.series||!!s.series.result);
+  const canConfigure=s.meta.status==='heroes'&&!s.hero?.A&&!s.hero?.B;
+  const draftSettings=({cfg,setCfg})=>html`<${SettingsPanel} cfg=${cfg} setCfg=${setCfg} online=${true}/>`;
   const view=lobby?html`<${RoomLobby} session=${s} code=${code} onLeave=${onLeave}/>`
     :s.meta.status==='heroes'?html`<${DraftHeroes} session=${s}/>`
     :html`<${GameView} session=${s} onExit=${onLeave} onRematch=${s.rematch}/>`;
@@ -1692,6 +1770,9 @@ function OnlineRoom({code,onLeave,onCancel}){
     <${RoomNotices} offline=${s.offline} error=${s.error} wErr=${s.wErr} clearErr=${s.clearErr} retry=${s.retry}/>
     ${next?html`<${RoomNext} text=${next[0]} ready=${next[1]&&!s.offline}/>`:null}
     <${SeriesPanel} series=${s.series} seats=${s.seats} me=${s.mySeat} offline=${s.offline} dispatch=${s.dispatch}/>
+    ${s.mySeat==='A'&&(canConfigure||replay)?html`<div className="dg-room-editor">
+      <${RoomSettingsButton} cfg=${s.meta} series=${s.series} settings=${draftSettings} dispatch=${s.dispatch} offline=${s.offline} replay=${replay}/>
+    </div>`:null}
     ${view}
   </div>`;
 }
@@ -2472,8 +2553,10 @@ function Hub({onOpen,onGuide}){
     </section>
     <section className="dg-faq" aria-labelledby="dg-faq">
       <div className="dg-faq-heading">
-        <h2 id="dg-faq" className="dg-section-title">Частые вопросы</h2>
-        <button type="button" className="btn sm" onClick=${onGuide}>Открыть правила</button>
+        <div className="dg-faq-sign">
+          <h2 id="dg-faq" className="dg-section-title">Частые вопросы</h2>
+          <button type="button" className="btn sm" onClick=${onGuide}>Открыть правила</button>
+        </div>
       </div>
       <div className="dg-faq-list">
         ${FAQ.map(([q,a],i)=>html`<div key=${q} className="faq">
@@ -2913,7 +2996,7 @@ function sideNext(path,st,me){
   return null;
 }
 
-function OnlineSideRoom({path,hash,code,Board,onExit,onCancel}){
+function OnlineSideRoom({path,hash,code,Board,settings,onlineSettings,onExit,onCancel}){
   const read=useCallback((c,u)=>path==='budget'?dgBudgetRead(c,u):dgSideRead(path,c,u),[path]);
   const actionRpc=path==='budget'?'deadgames_budget_action':'deadgames_side_action';
   const {current,offline,error,wErr,dispatch,retry,clearErr}=useSupabaseRoom(code,read,actionRpc);
@@ -2922,6 +3005,11 @@ function OnlineSideRoom({path,hash,code,Board,onExit,onCancel}){
   const st=current.snapshot, next=sideNext(path,st,current.me);
   const lobby=st.phase==='lobby';
   const status=next?html`<${RoomNext} text=${next[0]} ready=${next[1]&&!offline}/>`:null;
+  const canConfigure=lobby||(path==='guess'?st.settingsOpen
+    :st.hero&&!st.hero.done&&!Object.keys(st.hero.pick||{}).length);
+  const replay=(path==='budget'?st.phase==='reveal':st.phase==='done')&&(!st.series||!!st.series.result);
+  const editor=current.me==='A'&&(canConfigure||replay)?html`<${RoomSettingsButton} cfg=${st.cfg} series=${st.series}
+    settings=${settings} onlineSettings=${onlineSettings} dispatch=${dispatch} offline=${offline} replay=${replay} budget=${path==='budget'}/>`:null;
   return html`<div className="flex flex-col gap-4">
     <${RoomToolbar} game=${hash} code=${code} me=${current.me} seats=${st.seats} onExit=${onExit} lobby=${lobby}>
       ${lobby?status:null}
@@ -2930,7 +3018,8 @@ function OnlineSideRoom({path,hash,code,Board,onExit,onCancel}){
     ${!lobby?status:null}
     <${SeriesPanel} series=${st.series} seats=${st.seats} me=${current.me}
       automatic=${path==='guess'} offline=${offline} dispatch=${dispatch}/>
-    ${!lobby?html`<${Board} st=${st} controls=${[current.me]} dispatch=${a=>dispatch({...a,match:st.match})} onExit=${onExit}/>`:null}
+    ${editor?html`<div className="dg-room-editor">${editor}</div>`:null}
+    ${!lobby?html`<${Board} key=${st.match||'first'} st=${st} controls=${[current.me]} dispatch=${a=>dispatch({...a,match:st.match})} onExit=${onExit}/>`:null}
   </div>`;
 }
 
@@ -2990,7 +3079,8 @@ function RoomShell({cfg0,path,hash,title,desc,settings,onlineSettings,settingsTi
     :init(path==='auctions'?{...cfg,sealedBids:false}:cfg,{A:{name:'Игрок А'},B:{name:'Игрок Б'}}));
   if(local) return html`<${Board} st=${local} controls=${solo?['A']:['A','B']} dispatch=${a=>setLocal(st=>reduce(st,{...a,now:Date.now()}))} onExit=${leave}/>`;
   if(code && (!invited||invited===code) && dgClient){
-    return html`<${OnlineSideRoom} key=${code} path=${path} hash=${hash} code=${code} Board=${Board} onExit=${leave} onCancel=${cancel}/>`;
+    return html`<${OnlineSideRoom} key=${code} path=${path} hash=${hash} code=${code} Board=${Board}
+      settings=${settings} onlineSettings=${onlineSettings} onExit=${leave} onCancel=${cancel}/>`;
   }
   if(invited)return html`<${InviteEntry} title=${title} code=${invited} nick=${nick} setNick=${setNickname}
     onJoin=${()=>go(false,invited)} onCancel=${cancel} unavailable=${!dgClient} busy=${busy} error=${err}/>`;
@@ -2998,7 +3088,7 @@ function RoomShell({cfg0,path,hash,title,desc,settings,onlineSettings,settingsTi
     <header><h1 className="dg-lobby-title">${title}</h1>
       <p className="muted" style=${{maxWidth:'62ch'}}>${desc}</p></header>
     <div className="dg-lobby">
-      <div className="panel p-5 flex flex-col gap-4 dg-lobby-settings"><div className="panel-h">${settingsTitle}</div>${settings({cfg,setCfg})}
+      <div className="panel p-5 flex flex-col gap-4 dg-lobby-settings"><div className="panel-h">${settingsTitle}</div><div className="dg-config-fields">${settings({cfg,setCfg})}</div>
         ${init?html`<button className="btn gold" onClick=${startLocal}>${solo?'Играть одному':'Играть на одном экране'}</button>`:null}</div>
       <div className="panel p-5 dg-room-side"><div className="panel-h">Онлайн с другом</div>
         <${SeriesSetup} cfg=${cfg} setCfg=${setCfg}/>
@@ -3245,12 +3335,15 @@ function Roulette(){
     if (spinning || n < RL_MIN) return;
     clearAll(); spins.current++; if (spins.current === 10) Fx.toast('Рулетка просит пощады');
     const arr = rlShuffle(picked), g = {hi:arr.slice(0, cnt.hi), mid:arr.slice(cnt.hi, cnt.hi + cnt.mid), low:arr.slice(cnt.hi + cnt.mid)};
-    const fast = document.body.classList.contains('no-anim');
+    const fast = document.body.classList.contains('no-anim')||matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if(fast){setRes(g);Sfx.play('gavel');return;}
     setRes({hi:[], mid:[], low:[]}); setSpinning(true);
-    let t = fast ? 250 : 2000;
-    const iv = setInterval(() => setReel(picked[rlRand(n)]), 85); timers.current.push(iv);
-    timers.current.push(setTimeout(() => { clearInterval(iv); setReel(null); }, t));
-    [['hi', fast ? 0 : 520], ['mid', fast ? 0 : 300], ['low', fast ? 0 : 110]].forEach(([k, d]) => g[k].forEach(h => {
+    const strip=rlShuffle(picked);
+    let index=0, t=1120;
+    setReel(strip[index]);
+    const iv=setInterval(()=>setReel(strip[++index%strip.length]),100);
+    timers.current.push(iv,setTimeout(()=>{clearInterval(iv);setReel(null);},t));
+    [['hi',180],['mid',95],['low',58]].forEach(([k,d])=>g[k].forEach(h=>{
       t += d;
       timers.current.push(setTimeout(() => { setRes(r => ({...r, [k]:r[k].concat(h)})); Sfx.play(k === 'hi' ? 'bid' : 'tick'); }, t));
     }));
@@ -3259,7 +3352,7 @@ function Roulette(){
   const textOf = r => RL_LV.map(l => l.name + ': ' + (r[l.k].map(h => h.name[nameLang]).join(', ') || '—')).join('\n');
   const slider = (label, key, max) => html`<div className="rl-sl"><div className="flex justify-between"><span>${label}</span><b className="disp num">${cnt[key]}</b></div>
     <input type="range" min="0" max=${max} step="1" value=${cnt[key]} disabled=${auto || n < RL_MIN} onChange=${e => setMan(m => ({...m, [key]:Number(e.target.value)}))}/></div>`;
-  const reelH = reel || (spinning ? picked[0] : null);
+  const revealed=res?res.hi.length+res.mid.length+res.low.length:0;
   return html`<div className="flex flex-col gap-5">
     <div className="hero text-center"><h2 className="hero-t" style=${{fontSize:'clamp(28px,6vw,48px)'}}>Рулетка героев</h2>
       <p className="muted" style=${{maxWidth:'62ch',margin:'0 auto'}}>Отметь всех героев, на которых не против сыграть. Рулетка сама раздаст приоритеты для поиска: высокий, средний и низкий.</p></div>
@@ -3287,7 +3380,11 @@ function Roulette(){
       <div className="flex flex-wrap items-center gap-3"><button className="btn gold" onClick=${spin} disabled=${spinning || n < RL_MIN}>${spinning ? 'Крутится…' : (res ? 'Крутить ещё раз' : 'Крутить рулетку')}</button>
         ${res && !spinning ? html`<${CopyBtn} text=${textOf(res)}>Скопировать список<//>` : null}</div>
     </div>
-    ${spinning && reelH ? html`<div className="rl-reel panel"><${RlFace} h=${reelH} lang=${nameLang} cls="big"/></div>` : null}
+    ${spinning?html`<div className="rl-reel panel" aria-label="Распределение приоритетов">
+      <div className="dg-reel-window" aria-hidden="true">${reel?html`<${RlFace} key=${reel.key} h=${reel} lang=${nameLang} cls="big"/>`:html`<span className="dg-reel-stamp">${revealed} / ${n}</span>`}</div>
+      <div className="dg-reel-progress"><span>${reel?'Перемешиваем героев':'Распределяем приоритеты'}</span>
+        <progress aria-label="Герои распределены" max=${n} value=${revealed}></progress></div>
+    </div>`:null}
     ${res ? html`<div className="grid gap-4 md:grid-cols-3">${RL_LV.map(l => html`<div key=${l.k} className="panel p-4 rl-col" style=${{'--c':l.col}}>
       <div className="rl-h" style=${{color:l.col}}>${l.name} <span className="muted num" style=${{fontSize:'13px'}}>· ${res[l.k].length}</span></div>
       <div className="muted" style=${{fontSize:'12px',marginBottom:'10px'}}>${l.k === 'low' && n === RL_MIN ? 'Добор до минимума в 3 героя' : l.sub}</div>
