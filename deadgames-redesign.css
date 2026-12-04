@@ -1190,3 +1190,99 @@ button.seg-b.on { background: var(--dg-raised); border-color: var(--goldDim); co
   background: var(--mode-image) center / cover;
   border-radius: 3px;
 }
+
+/* Seasonal colors and artwork. Item cards and tier colors use the game palette. */
+html[data-theme="winter"], .theme-b[data-preview="winter"] {
+  --bg: #0a1422;
+  --panel: #122233;
+  --panel2: #1a3044;
+  --text: #f2f8ff;
+  --muted: #b7ccdd;
+  --gold2: #f6d597;
+  --dg-second: #a9e1fa;
+  --dg-metal: #7999b0;
+  --dg-art-wash: #365c76;
+  --acc: 128,190,222;
+  --dg-hero-scene: url("assets/winter/city.webp");
+}
+html[data-theme="winter"] body {
+  background: radial-gradient(ellipse at 82% 0,#25465d80,transparent 51rem),
+    radial-gradient(ellipse at 10% 30%,#14283a,transparent 54rem), #0a1422;
+}
+html[data-theme="winter"] .shell { position: relative; z-index: 1; }
+html[data-theme="winter"] .dg-top { border-bottom-color: #90bfd06f; }
+html[data-theme="winter"] .dg-brand-mark,
+html[data-theme="winter"] .dg-mode-icon { background: #0e2031; color: #c4edff; border-color: #8bbad1; }
+.dg-winter-mark { font-size: 20px; line-height: 1; }
+html[data-theme="winter"] .dg-section-title::after {
+  background: linear-gradient(90deg,#e3bc76a0,#8bc9e185,transparent);
+}
+html[data-theme="winter"] .dg-hero { border-color: #ad976d; }
+html[data-theme="winter"] .dg-hero::before { background-image: var(--dg-hero-scene); background-size: cover; background-position: right center; }
+html[data-theme="winter"] .dg-hero::after { background: linear-gradient(90deg,#07111de8 1%,#0a1724aa 32%,transparent 69%); }
+html[data-theme="winter"] .dg-hero h1 span { color: #bce5f6; }
+html[data-theme="winter"] .dg-mode[data-mode="draft"],
+html[data-theme="winter"] [data-game="draft"] { --mode-image: url("assets/winter/draft.webp"); }
+html[data-theme="winter"] .dg-mode[data-mode="auction"],
+html[data-theme="winter"] [data-game="auction"] { --mode-image: url("assets/winter/auction.webp"); }
+html[data-theme="winter"] .dg-mode[data-mode="guess"],
+html[data-theme="winter"] [data-game="guess"] { --mode-image: url("assets/winter/guess.webp"); }
+html[data-theme="winter"] .dg-mode[data-mode="budget"],
+html[data-theme="winter"] [data-game="budget"] { --mode-image: url("assets/winter/budget.webp"); }
+html[data-theme="winter"] .dg-mode[data-mode="cards"],
+html[data-theme="winter"] [data-game="cards"] { --mode-image: url("assets/winter/cards.webp"); }
+html[data-theme="winter"] .dg-mode[data-mode="roulette"],
+html[data-theme="winter"] [data-game="roulette"] { --mode-image: url("assets/winter/roulette.webp"); }
+html[data-theme="winter"] .dg-mode[data-mode="builds"],
+html[data-theme="winter"] [data-game="builds"] { --mode-image: url("assets/winter/builds.webp"); }
+html[data-theme="winter"] [data-game="watch"] { --mode-image: url("assets/winter/lantern.webp"); }
+html[data-theme="winter"] .view-in:not([data-game="hub"])::before {
+  content:"";
+  display: block;
+  height: clamp(46px,7vw,94px);
+  margin-bottom: 12px;
+  border: 1px solid #7999b087;
+  border-radius: 4px 10px 4px 4px;
+  background: linear-gradient(90deg,#0a1422ef,#17304766 46%,#0a142220 74%),var(--mode-image) right 43% / auto 260% no-repeat,#132739;
+}
+html[data-theme="winter"] .dg-room-lobby-head,
+html[data-theme="winter"] .dg-match-heading,
+html[data-theme="winter"] .dg-auction-heading,
+html[data-theme="winter"] .dg-winter-result {
+  border-color: #8ebdd078;
+  background-image: linear-gradient(110deg,#15263a,#203c50);
+}
+html[data-theme="winter"] .dg-draft-tray { border-inline-start-color: #add9ee; }
+html[data-theme="winter"] .foot { border-top-color: #7999b080; }
+.dg-winter-snow {
+  position: fixed;
+  z-index: 0;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.dg-winter-snow i {
+  position: absolute;
+  top: 0;
+  left: var(--flake-x);
+  width: var(--flake-size);
+  height: var(--flake-size);
+  border-radius: 50%;
+  background: #e8f7ff;
+  opacity: .36;
+  animation: dg-winter-fall var(--flake-speed) var(--flake-delay) linear infinite;
+}
+@keyframes dg-winter-fall {
+  from { transform: translate3d(0,-10px,0); opacity: 0; }
+  12% { opacity: .42; }
+  90% { opacity: .28; }
+  to { transform: translate3d(var(--flake-drift),105vh,0); opacity: 0; }
+}
+@media (max-width: 600px) {
+  html[data-theme="winter"] .dg-hero::before { background-position: right 45%; }
+  html[data-theme="winter"] .dg-hero::after { background: linear-gradient(0deg,var(--dg-hero-base),transparent 55%); }
+  .dg-winter-snow i:nth-child(even) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dg-winter-snow { display: none; }
+}
