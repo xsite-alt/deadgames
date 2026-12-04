@@ -2325,15 +2325,18 @@ function themeAccentInk(hex){
 function ThemeEditor({prefs,set}){
   const [draft,setDraft]=useState(()=>({base:prefs.theme,tune:cleanThemeTune(prefs.themeTune)}));
   const [code,setCode]=useState(''),[message,setMessage]=useState('');
+  const [compare,setCompare]=useState(false);
   const {base,tune}=draft;
-  const change=patch=>{setDraft({...draft,tune:{...tune,...patch}});setMessage('');};
+  const sampleBase=compare?prefs.theme:base;
+  const sampleTune=compare?cleanThemeTune(prefs.themeTune):tune;
+  const change=patch=>{setDraft({...draft,tune:{...tune,...patch}});setCompare(false);setMessage('');};
   const preview=useRef(null);
   const [colors,setColors]=useState({accent:'#f6d597',tone:'#142239'});
   useEffect(()=>{
     const style=getComputedStyle(preview.current);
     const color=(name,fallback)=>{const value=style.getPropertyValue(name).trim();return /^#[0-9a-f]{6}$/i.test(value)?value:fallback;};
     setColors({accent:color('--gold2','#f6d597'),tone:color('--bg','#142239')});
-  },[base]);
+  },[sampleBase]);
   const importCode=()=>{
     try{
       if(code.length>512)throw Error();
@@ -2347,12 +2350,20 @@ function ThemeEditor({prefs,set}){
   const patterns=[['theme','Из темы'],['grid','Сетка'],['stars','Звёзды'],['plain','Сплошной']];
   const swatches={accent:['#f6d597','#8ce8e1','#b6a5ff','#ff92b7'],tone:['#142239','#222735','#302039','#163331']};
   return html`<div className="dg-theme-editor">
-    <div className="dg-theme-preview theme-b" ref=${preview} data-preview=${base} data-pattern=${tune.pattern}
-      style=${{'--editor-accent':tune.accent||'var(--gold2)','--editor-tone':tune.tone||'var(--bg)','--editor-radius':tune.radius+'px','--editor-ink':themeAccentInk(tune.accent||colors.accent)}}>
-      <div className="dg-theme-preview-art"><span>Предпросмотр</span></div>
+    <div className="dg-theme-preview-column">
+    <div className="dg-theme-preview-bar"><strong>Предпросмотр</strong><button type="button" className="btn sm" aria-pressed=${compare} onClick=${()=>setCompare(!compare)}>${compare?'Показать правки':'Сравнить с текущей'}</button></div>
+    <div className="dg-theme-preview theme-b" ref=${preview} data-preview=${sampleBase} data-pattern=${sampleTune.pattern}
+      style=${{'--editor-accent':sampleTune.accent||'var(--gold2)','--editor-tone':sampleTune.tone||'var(--bg)','--editor-radius':sampleTune.radius+'px','--editor-ink':themeAccentInk(sampleTune.accent||colors.accent)}}>
+      <div className="dg-theme-preview-art"><span>Deadgames</span></div>
       <div className="dg-theme-preview-card"><strong>Слепой драфт</strong><span>Выбери карту вслепую</span><b>Играть</b></div>
     </div>
+    </div>
     <div className="dg-theme-controls">
+      <fieldset className="dg-theme-palettes"><legend>Палитры</legend>
+        ${[['Янтарь','#e9c68e','#241915'],['Лёд','#8ce8e1','#142239'],['Сирень','#b6a5ff','#302039']].map(([label,accent,tone])=>html`
+          <button key=${label} type="button" className="btn sm" aria-pressed=${tune.accent===accent&&tune.tone===tone}
+            onClick=${()=>{change({accent,tone});setCompare(false);}}><i style=${{background:accent}} aria-hidden="true"></i>${label}</button>`)}
+      </fieldset>
       <label>Основа темы <select className="fld" value=${base} onChange=${e=>{setDraft({...draft,base:e.target.value});setMessage('');}}>
         ${THEMES.map(t=>html`<option key=${t.id} value=${t.id}>${t.name}</option>`)}</select></label>
       ${[['accent','Акцент'],['tone','Цвет фона']].map(([key,label])=>html`<div className="dg-theme-color" key=${key}>
@@ -2411,7 +2422,7 @@ function SettingsModal({prefs, setPrefs, onClose, onGuide}){
     return()=>{window.removeEventListener('keydown',keyboard);opener?.focus();};
   },[]);
   return html`<div className="modal-bg" onClick=${onClose}>
-    <div className="panel dg-settings" ref=${dialog} onClick=${e=>e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div className=${'panel dg-settings'+(section==='custom'?' dg-settings-studio':'')} ref=${dialog} onClick=${e=>e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="settings-title">
       <header className="dg-settings-header">
         <h2 id="settings-title">Настройки</h2>
         <button ref=${close} className="btn sm" onClick=${onClose}>Закрыть</button>
@@ -3966,7 +3977,7 @@ function Roulette(){
   const revealed=res?res.hi.length+res.mid.length+res.low.length:0;
   return html`<div className="flex flex-col gap-5">
     <div className="hero text-center"><h2 className="hero-t" style=${{fontSize:'clamp(28px,6vw,48px)'}}>Рулетка героев</h2>
-      <p className="muted" style=${{maxWidth:'62ch',margin:'0 auto'}}>Отметь всех героев, на которых не против сыграть. Рулетка сама раздаст приоритеты для поиска: высокий, средний и низкий.</p></div>
+      <p className="muted" style=${{maxWidth:'62ch',margin:'0'}}>Отметь всех героев, на которых не против сыграть. Рулетка сама раздаст приоритеты для поиска: высокий, средний и низкий.</p></div>
     <div className="panel p-4 flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
         <input className="fld" style=${{maxWidth:'240px'}} placeholder="Поиск героя" value=${q} onChange=${e => setQ(e.target.value)}/>
@@ -4288,7 +4299,7 @@ function useAccount(){
 function AccountPanel({user,prefs,applyPrefs,mode,room,initialCode,onReturn,onJoin}){
   const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[message,setMessage]=useState('');
   const [overview,setOverview]=useState(null),[profile,setProfile]=useState(null),[query,setQuery]=useState(initialCode||'');
-  const [busy,setBusy]=useState(false);
+  const [busy,setBusy]=useState(false),[editing,setEditing]=useState(false);
   const [section,setSection]=useState(initialCode?'friends':'profile');
   const sections=[['profile','Профиль'],['friends','Друзья'],['matches','История матчей'],['preferences','Настройки аккаунта']];
   useEffect(()=>{
@@ -4320,16 +4331,16 @@ function AccountPanel({user,prefs,applyPrefs,mode,room,initialCode,onReturn,onJo
     if(register&&!response.data.session)setMessage('Проверь почту. После подтверждения войди с этим паролем.');
   });
   const field=(name,value)=>setProfile({...profile,[name]:value});
-  const saveProfile=()=>run(async()=>{const result=await accountRpc('save',profile);setOverview(result);setProfile(result.profile);});
+  const saveProfile=()=>run(async()=>{const result=await accountRpc('save',profile);setOverview(result);setProfile(result.profile);setEditing(false);setMessage('Профиль сохранён.');});
   return html`<section className="dg-profile-page" aria-labelledby="profile-title">
       <header className="panel dg-profile-header">
         <span className="dg-profile-avatar" aria-hidden="true">${overview?.profile?.avatar||'🎮'}</span>
         <div><h1 id="profile-title">${overview?.profile?.nickname||'Профиль Deadgames'}</h1>
-          <p className="muted">${user?'Аккаунт Deadgames':'Войди, чтобы добавлять друзей и сохранять историю матчей.'}</p></div>
+          <p className="muted">${user?(overview?.profile?'Профиль игрока':'Создай профиль'):'Войди, чтобы добавлять друзей и сохранять историю матчей.'}</p></div>
         ${onReturn?html`<button className="btn sm" onClick=${onReturn}>Вернуться в комнату</button>`:null}
       </header>
       ${user?html`<nav className="dg-profile-tabs dg-settings-tabs" aria-label="Разделы профиля">
-        ${sections.map(([id,label])=>html`<button key=${id} aria-pressed=${section===id} onClick=${()=>setSection(id)}>${label}</button>`)}
+        ${sections.map(([id,label])=>html`<button key=${id} aria-pressed=${section===id} onClick=${()=>{setSection(id);setMessage('');}}>${label}</button>`)}
       </nav>`:null}
       ${message?html`<p role="status" className="mt-2">${message}</p>`:null}
       ${!user?html`<form className="panel dg-profile-form grid gap-2" onSubmit=${e=>{e.preventDefault();authenticate(false);}}>
@@ -4338,20 +4349,35 @@ function AccountPanel({user,prefs,applyPrefs,mode,room,initialCode,onReturn,onJo
         <div className="flex flex-wrap gap-2"><button className="btn gold" disabled=${busy||!dgClient}>Войти</button>
           <button type="button" className="btn" disabled=${busy||!dgClient||!email.trim()||password.length<8} onClick=${()=>authenticate(true)}>Зарегистрироваться</button></div>
       </form>`:html`<div className="mt-3 grid gap-3">
-        ${profile&&(section==='profile'||!overview?.profile)?html`<section className="panel p-3 grid gap-2">
-          <h3 className="panel-h">Профиль</h3>
-          <label>Ник <input className="fld" value=${profile.nickname} maxLength="24" onInput=${e=>field('nickname',e.target.value)}/></label>
-          <label>Аватар <select className="fld" value=${profile.avatar} onChange=${e=>field('avatar',e.target.value)}>
-            ${['🎮','❄️','🔮','🎲','⚡','🌙'].map(icon=>html`<option key=${icon}>${icon}</option>`)}</select></label>
-          <label><input type="checkbox" checked=${profile.visible} onChange=${e=>field('visible',e.target.checked)}/> Поиск по нику</label>
-          <label><input type="checkbox" checked=${profile.invites} onChange=${e=>field('invites',e.target.checked)}/> Принимать приглашения друзей</label>
-          <div><button className="btn gold" disabled=${busy||profile.nickname.trim().length<3} onClick=${saveProfile}>Сохранить профиль</button></div>
+        ${overview?.profile&&section==='profile'&&!editing?html`<div className="dg-profile-overview">
+          <button className="panel dg-profile-stat" onClick=${()=>{setSection('matches');setMessage('');}}><strong>${overview.matches?.length||0}</strong><span>Матчи в истории</span></button>
+          <button className="panel dg-profile-stat" onClick=${()=>{setSection('friends');setMessage('');}}><strong>${overview.friends?.filter(friend=>friend.status==='accepted').length||0}</strong><span>Друзья</span></button>
+          <div className="panel dg-profile-identity">
+            <div><h2 className="panel-h">Данные профиля</h2>
+            <p className="muted">${overview.profile.visible?'Ник доступен в поиске':'Ник скрыт из поиска'} · ${overview.profile.invites?'Приглашения включены':'Приглашения выключены'}</p></div>
+            <button className="btn sm" onClick=${()=>{setEditing(true);setMessage('');}}>Редактировать</button>
+          </div>
+        </div>`:null}
+        ${profile&&(editing&&section==='profile'||!overview?.profile)?html`<section className="panel dg-profile-editor">
+          <div><h2 className="panel-h">Данные игрока</h2>
+            <label>Ник <input className="fld" value=${profile.nickname} maxLength="24" onInput=${e=>field('nickname',e.target.value)}/></label>
+            <div className="dg-profile-avatars" role="group" aria-label="Аватар">
+              ${['🎮','❄️','🔮','🎲','⚡','🌙'].map(icon=>html`<button type="button" key=${icon} aria-label=${'Аватар '+icon}
+                aria-pressed=${profile.avatar===icon} onClick=${()=>field('avatar',icon)}>${icon}</button>`)}
+            </div>
+          </div>
+          <div><h2 className="panel-h">Приватность</h2>
+            <label><input type="checkbox" checked=${profile.visible} onChange=${e=>field('visible',e.target.checked)}/> Показывать ник в поиске</label>
+            <label><input type="checkbox" checked=${profile.invites} onChange=${e=>field('invites',e.target.checked)}/> Принимать приглашения друзей</label>
+          </div>
+          <footer className="flex flex-wrap gap-2"><button className="btn gold" disabled=${busy||profile.nickname.trim().length<3} onClick=${saveProfile}>Сохранить профиль</button>
+            ${overview?.profile?html`<button className="btn sm" onClick=${()=>{setProfile(overview.profile);setEditing(false);}}>Отмена</button>`:null}</footer>
         </section>`:null}
         ${overview?.profile?html`<section className="grid gap-3">
           ${section==='friends'?html`<div className="grid gap-3">
           <div className="panel p-3 grid gap-2">
             <h3 className="panel-h">Друзья</h3>
-            <p className="muted">Твой код · ${overview.profile.friend_code}</p>
+            <details><summary>Код друга</summary><p className="muted">${overview.profile.friend_code}</p></details>
             <div className="flex flex-wrap gap-2"><${CopyBtn} text=${location.origin+location.pathname+'#friend-'+overview.profile.friend_code}>Ссылка для друга<//></div>
             <label>Ник, код или ссылка <input className="fld" value=${query} onInput=${e=>setQuery(e.target.value)} maxLength="300"/></label>
             <div><button className="btn sm" disabled=${busy||!query.trim()} onClick=${()=>act('friend_request',{query:query.trim().split('#friend-').at(-1)})}>Отправить заявку</button></div>
@@ -4373,7 +4399,7 @@ function AccountPanel({user,prefs,applyPrefs,mode,room,initialCode,onReturn,onJo
           </div>`:null}
           ${section==='matches'?html`<div className="panel p-3 grid gap-2">
             <h3 className="panel-h">История онлайн-матчей</h3>
-            ${overview.matches?.length?overview.matches.map(m=>html`<p key=${m.match_key}>
+            ${overview.matches?.length?overview.matches.map(m=>html`<p className="dg-profile-match" key=${m.match_key}>
               ${GAME_NAME[DB_ROOM_MODES[m.mode]||m.mode]} · ${m.summary.size?m.summary.size+'×'+m.summary.size:m.summary.opponent||'Соперник'} · ${new Date(m.finished_at).toLocaleDateString('ru-RU')}
               ${m.summary.result?' · '+(m.summary.result==='D'?'ничья':m.summary.result===m.summary.seat?'победа':'поражение'):m.summary.score?' · '+m.summary.score.A+':'+m.summary.score.B:''}
             </p>`):html`<p className="muted">Завершённые онлайн-матчи появятся здесь.</p>`}
@@ -4385,7 +4411,7 @@ function AccountPanel({user,prefs,applyPrefs,mode,room,initialCode,onReturn,onJo
               onClick=${()=>{applyPrefs(overview.profile.preferences);setMessage('Настройки загружены.');}}>Загрузить настройки аккаунта</button>
           </div>`:null}
         </section>`:null}
-        <div><button className="btn sm" disabled=${busy} onClick=${()=>run(async()=>{const r=await dgClient.auth.signOut({scope:'local'});if(r.error)throw r.error;})}>Выйти из аккаунта</button></div>
+        ${section==='preferences'?html`<div><button className="btn sm" disabled=${busy} onClick=${()=>run(async()=>{const r=await dgClient.auth.signOut({scope:'local'});if(r.error)throw r.error;})}>Выйти из аккаунта</button></div>`:null}
       </div>`}
     </section>`;
 }
@@ -4626,10 +4652,9 @@ function App(){
     onReturn=${previousRoom?()=>openGame(returnRoute.slice(1)):null}/>`;
   else if(watchToken) body=html`<${WatchRoom} key=${watchToken} token=${watchToken} onExit=${()=>openGame(null)}/>`;
   else if(resultRoute) body=html`<${PublicResult} route=${route} onExit=${()=>openGame(null)}/>`;
-  else if(onlineTeam&&cat.status==='ready') body=html`<${OnlineTeam} key=${onlineTeam} id=${teamId} mode=${teamEntry} onOpen=${openGame} onExit=${()=>openGame(teamEntry)}/>`;
+  else if(teamMode||teamEntry) body=html`<section className="panel p-4"><h1 className="panel-h">Командный формат на паузе</h1><button className="btn sm mt-2" onClick=${()=>openGame(teamMode||teamEntry)}>Вернуться к режиму</button></section>`;
+  else if(onlineTeam&&cat.status==='ready') body=html`<${OnlineTeam} key=${onlineTeam} id=${teamId} mode=${teamEntry} onOpen=${openGame} onExit=${()=>openGame(null)}/>`;
   else if(onlineTeam) body=cat.status==='error'?html`<${CatalogError} err=${cat.err} onRetry=${loadCat}/>`:html`<${CatalogLoading}/>`;
-  else if(teamMode&&cat.status==='ready') body=html`<${TeamMatch} key=${teamMode} mode=${teamMode} onExit=${()=>openGame(teamMode)}/>`;
-  else if(teamMode) body=cat.status==='error'?html`<${CatalogError} err=${cat.err} onRetry=${loadCat}/>`:html`<${CatalogLoading}/>`;
   else if (!game) body = html`<${Hub} onOpen=${openGame} onGuide=${()=>setShowRules(true)} onDecor=${()=>setPrefs({...prefs,decor:prefs.decor===false})}/>`;
   else if (cat.status === 'loading') body = html`<${CatalogLoading}/>`;
   else if (cat.status === 'error') body = html`<${CatalogError} err=${cat.err} onRetry=${loadCat}/>`;
@@ -4659,10 +4684,6 @@ function App(){
           <button className="gear" onClick=${()=>setShowSet(true)} aria-label="Настройки" title="Настройки"><${GearIcon}/></button></div>
       </header>
       ${cat.stale ? html`<div className="panel p-3 mb-3 flex flex-wrap items-center justify-between gap-2"><span className="muted" style=${{fontSize:'13px'}}>Не удалось обновить каталог. Используется сохранённая копия от ${new Date(cat.t).toLocaleDateString('ru-RU')}.</span><button className="btn sm" onClick=${loadCat}>Обновить</button></div>` : null}
-      ${!teamMode&&TEAM_MODES.includes(game)&&route==='#'+game?html`<div className="mb-3">
-        <a className="btn sm" href=${'#team-'+game}>Командный формат 2×2 / 3×3</a>
-        <a className="btn sm ml-2" href=${'#team-online-'+game}>Командный онлайн</a>
-      </div>`:null}
       <div key=${profileRoute?'profile':game||'hub'} className="view-in" data-game=${watchToken?'watch':game||'hub'}>${body}</div>
       <${Footer}/>
     </div>

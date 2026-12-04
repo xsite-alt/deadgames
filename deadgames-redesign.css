@@ -1433,3 +1433,27 @@ html[data-theme="graphite"] .dg-winter-result { border:3px double #cbb99b; backg
   .dg-profile-header { grid-template-columns:auto minmax(0,1fr); }
   .dg-profile-header button { grid-column:1/-1; justify-self:start; }
 }
+
+.dg-profile-overview,.dg-profile-editor { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.dg-profile-overview .dg-profile-identity,.dg-profile-editor footer { grid-column:1/-1; }
+.dg-profile-stat { display:grid; gap:2px; padding:16px; text-align:start; }
+.dg-profile-stat strong { color:var(--gold2); font-size:1.75rem; line-height:1.2; }
+.dg-profile-stat:hover { border-color:var(--gold2); }
+.dg-profile-identity { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:16px; }
+.dg-profile-editor { padding:16px; }
+.dg-profile-editor label { display:block; margin-top:8px; }
+.dg-profile-avatars { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+.dg-profile-avatars button { width:38px; height:38px; border:1px solid var(--edge2); border-radius:8px; background:var(--bg); }
+.dg-profile-avatars button[aria-pressed="true"] { border-color:var(--gold2); background:var(--panel2); }
+.dg-profile-match { border-bottom:1px solid var(--edge2); padding:8px 0; }
+.dg-profile-match:last-child { border-bottom:0; }
+.dg-settings.dg-settings-studio { width:min(820px,100%); }
+.dg-theme-preview-column { min-width:0; }
+.dg-theme-preview-bar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-bottom:8px; }
+.dg-theme-preview-art { min-height:clamp(120px,19vw,210px); }
+.dg-theme-preview.theme-b { cursor:default; }
+.dg-theme-palettes { display:flex; flex-wrap:wrap; gap:6px; min-width:0; }
+.dg-theme-palettes legend { margin-bottom:6px; }
+.dg-theme-palettes i { display:inline-block; width:11px; height:11px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+.dg-theme-palettes [aria-pressed="true"] { border-color:var(--gold2); }
+@media (max-width:550px) { .dg-profile-editor { grid-template-columns:minmax(0,1fr); } }
