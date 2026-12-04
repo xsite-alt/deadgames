@@ -2308,44 +2308,78 @@ function RulesModal({onClose,onOpen,guide=false}){
 function GearIcon(){
   return html`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><circle cx="12" cy="12" r="7.5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"/></svg>`;
 }
-const DEFAULT_TUNE={accent:'',tone:'',pattern:'theme',radius:8};
 function cleanThemeTune(value){
   const color=x=>typeof x==='string'&&/^#[0-9a-f]{6}$/i.test(x)?x:'';
   return {accent:color(value?.accent),tone:color(value?.tone),
     pattern:['theme','grid','stars','plain'].includes(value?.pattern)?value.pattern:'theme',
     radius:Number.isInteger(value?.radius)?Math.max(0,Math.min(18,value.radius)):8};
 }
+function themeAccentInk(hex){
+  if(!hex)return '';
+  const rgb=hex.slice(1).match(/../g).map(channel=>{
+    const value=parseInt(channel,16)/255;
+    return value<=0.04045?value/12.92:((value+0.055)/1.055)**2.4;
+  });
+  return rgb[0]*0.2126+rgb[1]*0.7152+rgb[2]*0.0722>0.179?'#000000':'#ffffff';
+}
 function ThemeEditor({prefs,set}){
-  const [code,setCode]=useState('');
-  const [message,setMessage]=useState('');
-  const tune=cleanThemeTune(prefs.themeTune);
-  const change=patch=>set({themeTune:{...tune,...patch}});
+  const [draft,setDraft]=useState(()=>({base:prefs.theme,tune:cleanThemeTune(prefs.themeTune)}));
+  const [code,setCode]=useState(''),[message,setMessage]=useState('');
+  const {base,tune}=draft;
+  const change=patch=>{setDraft({...draft,tune:{...tune,...patch}});setMessage('');};
+  const preview=useRef(null);
+  const [colors,setColors]=useState({accent:'#f6d597',tone:'#142239'});
+  useEffect(()=>{
+    const style=getComputedStyle(preview.current);
+    const color=(name,fallback)=>{const value=style.getPropertyValue(name).trim();return /^#[0-9a-f]{6}$/i.test(value)?value:fallback;};
+    setColors({accent:color('--gold2','#f6d597'),tone:color('--bg','#142239')});
+  },[base]);
   const importCode=()=>{
     try{
       if(code.length>512)throw Error();
       const value=JSON.parse(atob(code.trim()));
-      if(value.v!==1||!THEMES.some(t=>t.id===value.base)||typeof value.tune!=='object')throw Error();
-      set({theme:value.base,themeTune:cleanThemeTune(value.tune)});
-      setMessage('Тема применена.');
+      if(value.v!==1||!THEMES.some(t=>t.id===value.base)||!value.tune||typeof value.tune!=='object')throw Error();
+      setDraft({base:value.base,tune:cleanThemeTune(value.tune)});
+      setMessage('Тема загружена в предпросмотр.');
     }catch{setMessage('Код темы не распознан.');}
   };
-  const share=btoa(JSON.stringify({v:1,base:prefs.theme,tune}));
-  return html`<details className="panel p-3 mt-2">
-    <summary className="panel-h cursor-pointer">Своя тема</summary>
-    <div className="grid gap-2 mt-3">
-      <label className="set-row">Акцент <input type="color" value=${tune.accent||'#f6d597'} onInput=${e=>change({accent:e.target.value})}/></label>
-      <label className="set-row">Тон фона <input type="color" value=${tune.tone||'#142239'} onInput=${e=>change({tone:e.target.value})}/></label>
-      <label className="set-row">Узор <select className="fld" value=${tune.pattern} onChange=${e=>change({pattern:e.target.value})}>
-        <option value="theme">Как в теме</option><option value="grid">Сетка</option><option value="stars">Звёзды</option><option value="plain">Однотонный</option>
-      </select></label>
-      <label className="set-row">Скругление <input type="range" min="0" max="18" value=${tune.radius} onInput=${e=>change({radius:Number(e.target.value)})}/></label>
-      <div className="flex flex-wrap gap-2"><${CopyBtn} text=${share}>Копировать код темы<//>
-        <button type="button" className="btn sm" onClick=${()=>{set({themeTune:null});setMessage('Восстановлен исходный вид.');}}>Сбросить свою тему</button></div>
-      <label>Код темы <input className="fld" value=${code} onInput=${e=>setCode(e.target.value)} maxLength="512"/></label>
-      <div><button type="button" className="btn sm" onClick=${importCode}>Импортировать тему</button></div>
+  const share=btoa(JSON.stringify({v:1,base,tune}));
+  const patterns=[['theme','Из темы'],['grid','Сетка'],['stars','Звёзды'],['plain','Сплошной']];
+  const swatches={accent:['#f6d597','#8ce8e1','#b6a5ff','#ff92b7'],tone:['#142239','#222735','#302039','#163331']};
+  return html`<div className="dg-theme-editor">
+    <div className="dg-theme-preview theme-b" ref=${preview} data-preview=${base} data-pattern=${tune.pattern}
+      style=${{'--editor-accent':tune.accent||'var(--gold2)','--editor-tone':tune.tone||'var(--bg)','--editor-radius':tune.radius+'px','--editor-ink':themeAccentInk(tune.accent||colors.accent)}}>
+      <div className="dg-theme-preview-art"><span>Предпросмотр</span></div>
+      <div className="dg-theme-preview-card"><strong>Слепой драфт</strong><span>Выбери карту вслепую</span><b>Играть</b></div>
+    </div>
+    <div className="dg-theme-controls">
+      <label>Основа темы <select className="fld" value=${base} onChange=${e=>{setDraft({...draft,base:e.target.value});setMessage('');}}>
+        ${THEMES.map(t=>html`<option key=${t.id} value=${t.id}>${t.name}</option>`)}</select></label>
+      ${[['accent','Акцент'],['tone','Цвет фона']].map(([key,label])=>html`<div className="dg-theme-color" key=${key}>
+        <label>${label} <input type="color" value=${tune[key]||colors[key]} onInput=${e=>change({[key]:e.target.value})}/></label>
+        <div className="flex flex-wrap gap-2" aria-label=${label+' · готовые цвета'}>
+          ${swatches[key].map(color=>html`<button key=${color} type="button" className="dg-theme-swatch" style=${{background:color}}
+            aria-label=${label+' '+color} aria-pressed=${tune[key]===color} onClick=${()=>change({[key]:color})}/>`)}
+          <button className="btn sm" type="button" onClick=${()=>change({[key]:''})}>Из темы</button>
+        </div></div>`)}
+      <div><span>Узор фона</span><div className="dg-theme-patterns">${patterns.map(([id,label])=>html`
+        <button key=${id} type="button" className="btn sm" aria-pressed=${tune.pattern===id} onClick=${()=>change({pattern:id})}>${label}</button>`)}</div></div>
+      <label className="dg-theme-radius">Скругление <output>${tune.radius} px</output>
+        <input type="range" min="0" max="18" value=${tune.radius} onInput=${e=>change({radius:Number(e.target.value)})}/></label>
+    </div>
+    <div className="dg-theme-editor-footer">
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="btn gold" onClick=${()=>{set({theme:base,themeTune:JSON.stringify(tune)===JSON.stringify(cleanThemeTune(null))?null:{...tune}});setMessage('Тема применена.');}}>Применить тему</button>
+        <button type="button" className="btn sm" onClick=${()=>{setDraft({base,tune:cleanThemeTune(null)});setMessage('Настройки предпросмотра сброшены.');}}>Сбросить правки</button>
+      </div>
+      <details><summary>Импорт и экспорт</summary>
+        <div className="flex flex-wrap gap-2 mt-2"><${CopyBtn} text=${share}>Копировать код темы<//></div>
+        <label>Код темы <input className="fld" value=${code} onInput=${e=>setCode(e.target.value)} maxLength="512"/></label>
+        <button type="button" className="btn sm" disabled=${!code.trim()} onClick=${importCode}>Импортировать тему</button>
+      </details>
       ${message?html`<p role="status">${message}</p>`:null}
     </div>
-  </details>`;
+  </div>`;
 }
 function SettingsModal({prefs, setPrefs, onClose, onGuide}){
   const [section,setSection]=useState('appearance');
@@ -2353,7 +2387,7 @@ function SettingsModal({prefs, setPrefs, onClose, onGuide}){
   const close=useRef(null);
   const set = p => setPrefs({...prefs,...p});
   const lang = [{v:'ru',l:'RU'},{v:'en',l:'EN'}], onoff = [{v:true,l:'Вкл'},{v:false,l:'Выкл'}];
-  const sections=[['appearance','Оформление'],['sound','Звук'],['language','Язык']];
+  const sections=[['appearance','Оформление'],['custom','Своя тема'],['sound','Звук'],['language','Язык']];
   useEffect(()=>{
     const opener=document.activeElement;
     close.current?.focus();
@@ -2413,9 +2447,9 @@ function SettingsModal({prefs, setPrefs, onClose, onGuide}){
         <div className="set-row"><span className="set-l">Плотность интерфейса</span>
           <${Seg} value=${prefs.density} options=${[{v:'normal',l:'Обычная'},{v:'compact',l:'Компактная'}]} onChange=${v=>set({density:v})}/></div>
         <div className="set-row"><span className="set-l">Лента ходов</span><${Seg} value=${prefs.timeline!==false} options=${onoff} onChange=${v=>set({timeline:v})}/></div>
-        <${ThemeEditor} prefs=${prefs} set=${set}/>
         <div className="set-row"><span className="set-l">Анимации</span><${Seg} value=${prefs.anim!==false} options=${onoff} onChange=${v=>set({anim:v})}/></div>
       </section>`:null}
+      ${section==='custom'?html`<section className="dg-settings-content" aria-label="Редактор темы"><${ThemeEditor} prefs=${prefs} set=${set}/></section>`:null}
       ${section==='sound'?html`<section className="dg-settings-content" aria-label="Настройки звука">
         <div className="set-row"><span className="set-l">Музыка</span><${Seg} value=${prefs.musicOn} options=${onoff} onChange=${v=>set({musicOn:v})}/></div>
         <div className="set-row"><label htmlFor="dg-music" className="set-l">Трек</label>
@@ -4078,11 +4112,11 @@ function installEggs(){
   return () => { window.removeEventListener('keydown', key); document.removeEventListener('click', click, true); document.removeEventListener('pointerdown', bgClick); };
 }
 let LAST_THEME = null;
-const WINTER_FLAKES=Array.from({length:28},(_,i)=>({
+const WINTER_FLAKES=Array.from({length:21},(_,i)=>({
   '--flake-x':((i*37)%101)+'%',
-  '--flake-size':(2+i%4)+'px',
-  '--flake-speed':(9+(i*7)%12)+'s',
-  '--flake-delay':(-((i*11)%20))+'s',
+  '--flake-size':(1+i%3)+'px',
+  '--flake-speed':(15+(i*7)%14)+'s',
+  '--flake-delay':(-((i*11)%28))+'s',
   '--flake-drift':((i%7)*11-33)+'px'
 }));
 function WinterSnow(){
@@ -4251,17 +4285,12 @@ function useAccount(){
   },[]);
   return user;
 }
-function AccountPanel({user,prefs,applyPrefs,mode,room,initialCode,onClose,onJoin}){
+function AccountPanel({user,prefs,applyPrefs,mode,room,initialCode,onReturn,onJoin}){
   const [email,setEmail]=useState(''),[password,setPassword]=useState(''),[message,setMessage]=useState('');
   const [overview,setOverview]=useState(null),[profile,setProfile]=useState(null),[query,setQuery]=useState(initialCode||'');
   const [busy,setBusy]=useState(false);
-  const close=useRef(null);
-  useEffect(()=>{
-    close.current?.focus();
-    const escape=e=>{if(e.key==='Escape')onClose();};
-    window.addEventListener('keydown',escape);
-    return()=>window.removeEventListener('keydown',escape);
-  },[]);
+  const [section,setSection]=useState(initialCode?'friends':'profile');
+  const sections=[['profile','Профиль'],['friends','Друзья'],['matches','История матчей'],['preferences','Настройки аккаунта']];
   useEffect(()=>{
     if(!user){setOverview(null);setProfile(null);return;}
     let active=true;
@@ -4292,18 +4321,24 @@ function AccountPanel({user,prefs,applyPrefs,mode,room,initialCode,onClose,onJoi
   });
   const field=(name,value)=>setProfile({...profile,[name]:value});
   const saveProfile=()=>run(async()=>{const result=await accountRpc('save',profile);setOverview(result);setProfile(result.profile);});
-  return html`<div className="modal-bg" onClick=${onClose}>
-    <section className="panel p-4 dg-settings" role="dialog" aria-modal="true" aria-label="Аккаунт Deadgames" onClick=${e=>e.stopPropagation()}>
-      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="panel-h">Аккаунт Deadgames</h2>
-        <button ref=${close} className="btn sm" onClick=${onClose}>Закрыть</button></div>
+  return html`<section className="dg-profile-page" aria-labelledby="profile-title">
+      <header className="panel dg-profile-header">
+        <span className="dg-profile-avatar" aria-hidden="true">${overview?.profile?.avatar||'🎮'}</span>
+        <div><h1 id="profile-title">${overview?.profile?.nickname||'Профиль Deadgames'}</h1>
+          <p className="muted">${user?'Аккаунт Deadgames':'Войди, чтобы добавлять друзей и сохранять историю матчей.'}</p></div>
+        ${onReturn?html`<button className="btn sm" onClick=${onReturn}>Вернуться в комнату</button>`:null}
+      </header>
+      ${user?html`<nav className="dg-profile-tabs dg-settings-tabs" aria-label="Разделы профиля">
+        ${sections.map(([id,label])=>html`<button key=${id} aria-pressed=${section===id} onClick=${()=>setSection(id)}>${label}</button>`)}
+      </nav>`:null}
       ${message?html`<p role="status" className="mt-2">${message}</p>`:null}
-      ${!user?html`<form className="mt-3 grid gap-2" onSubmit=${e=>{e.preventDefault();authenticate(false);}}>
+      ${!user?html`<form className="panel dg-profile-form grid gap-2" onSubmit=${e=>{e.preventDefault();authenticate(false);}}>
         <label>Почта <input className="fld" type="email" autoComplete="email" value=${email} onInput=${e=>setEmail(e.target.value)} required/></label>
         <label>Пароль <input className="fld" type="password" autoComplete="current-password" value=${password} onInput=${e=>setPassword(e.target.value)} minLength="8" required/></label>
         <div className="flex flex-wrap gap-2"><button className="btn gold" disabled=${busy||!dgClient}>Войти</button>
           <button type="button" className="btn" disabled=${busy||!dgClient||!email.trim()||password.length<8} onClick=${()=>authenticate(true)}>Зарегистрироваться</button></div>
       </form>`:html`<div className="mt-3 grid gap-3">
-        ${profile?html`<section className="panel p-3 grid gap-2">
+        ${profile&&(section==='profile'||!overview?.profile)?html`<section className="panel p-3 grid gap-2">
           <h3 className="panel-h">Профиль</h3>
           <label>Ник <input className="fld" value=${profile.nickname} maxLength="24" onInput=${e=>field('nickname',e.target.value)}/></label>
           <label>Аватар <select className="fld" value=${profile.avatar} onChange=${e=>field('avatar',e.target.value)}>
@@ -4313,6 +4348,7 @@ function AccountPanel({user,prefs,applyPrefs,mode,room,initialCode,onClose,onJoi
           <div><button className="btn gold" disabled=${busy||profile.nickname.trim().length<3} onClick=${saveProfile}>Сохранить профиль</button></div>
         </section>`:null}
         ${overview?.profile?html`<section className="grid gap-3">
+          ${section==='friends'?html`<div className="grid gap-3">
           <div className="panel p-3 grid gap-2">
             <h3 className="panel-h">Друзья</h3>
             <p className="muted">Твой код · ${overview.profile.friend_code}</p>
@@ -4334,23 +4370,24 @@ function AccountPanel({user,prefs,applyPrefs,mode,room,initialCode,onClose,onJoi
               <button className="btn sm" disabled=${busy} onClick=${()=>act('invite_remove',{peer:invite.sender,room:invite.room})}>Скрыть</button>
             </div>`):html`<p className="muted">Приглашений пока нет.</p>`}
           </div>
-          <div className="panel p-3 grid gap-2">
+          </div>`:null}
+          ${section==='matches'?html`<div className="panel p-3 grid gap-2">
             <h3 className="panel-h">История онлайн-матчей</h3>
             ${overview.matches?.length?overview.matches.map(m=>html`<p key=${m.match_key}>
               ${GAME_NAME[DB_ROOM_MODES[m.mode]||m.mode]} · ${m.summary.size?m.summary.size+'×'+m.summary.size:m.summary.opponent||'Соперник'} · ${new Date(m.finished_at).toLocaleDateString('ru-RU')}
               ${m.summary.result?' · '+(m.summary.result==='D'?'ничья':m.summary.result===m.summary.seat?'победа':'поражение'):m.summary.score?' · '+m.summary.score.A+':'+m.summary.score.B:''}
             </p>`):html`<p className="muted">Завершённые онлайн-матчи появятся здесь.</p>`}
           </div>
-          <div className="flex flex-wrap gap-2">
+          ` :null}
+          ${section==='preferences'?html`<div className="panel p-3 flex flex-wrap gap-2">
             <button className="btn sm" disabled=${busy} onClick=${()=>run(async()=>{await accountRpc('preferences',prefs);setMessage('Настройки сохранены в аккаунте.');})}>Сохранить настройки в аккаунте</button>
             <button className="btn sm" disabled=${busy||!Object.keys(overview.profile.preferences||{}).length}
               onClick=${()=>{applyPrefs(overview.profile.preferences);setMessage('Настройки загружены.');}}>Загрузить настройки аккаунта</button>
-          </div>
+          </div>`:null}
         </section>`:null}
         <div><button className="btn sm" disabled=${busy} onClick=${()=>run(async()=>{const r=await dgClient.auth.signOut({scope:'local'});if(r.error)throw r.error;})}>Выйти из аккаунта</button></div>
       </div>`}
-    </section>
-  </div>`;
+    </section>`;
 }
 function OnlineTeam({id,mode,onOpen,onExit}){
   const {nameLang}=useContext(PrefCtx);
@@ -4456,7 +4493,7 @@ function OnlineTeam({id,mode,onOpen,onExit}){
 function App(){
   const [prefs, setPrefsS] = useState(() => ({...PREF_DEF, ...store.get('bd_prefs2', {})}));
   const setPrefs = p => { setPrefsS(p); store.set('bd_prefs2', p); };
-  const [showAccount,setShowAccount]=useState(false);
+  const accountReturn=useRef(null);
   const account=useAccount();
   const [showSet, setShowSet] = useState(false), [showRules, setShowRules] = useState(false);
   useEffect(() => { if (prefs.musicOn) Music.play(prefs.track, prefs.vol); else Music.stop(); }, [prefs.musicOn, prefs.track]);
@@ -4485,7 +4522,7 @@ function App(){
     root.dataset.winterScene=prefs.winterScene==='city'?'city':'street';
     root.dataset.themePattern=tune.pattern;
     root.dataset.decor=prefs.decor!==false?'on':'off';
-    for(const [key,value] of [['--dg-custom-accent',tune.accent],['--dg-custom-tone',tune.tone],
+    for(const [key,value] of [['--dg-custom-accent',tune.accent],['--dg-custom-tone',tune.tone],['--dg-custom-ink',themeAccentInk(tune.accent)],
       ['--dg-custom-radius',prefs.themeTune?tune.radius+'px':'']]){
       if(value)root.style.setProperty(key,value);else root.style.removeProperty(key);
     }
@@ -4499,7 +4536,7 @@ function App(){
   const [roomCode,setRoomCode]=useState(()=>savedRoomCode('draft',roomInvite('draft')));
   const game=gameFromHash(route);
   const friendCode=/^#friend-([0-9a-f-]{36})$/i.exec(route)?.[1];
-  useEffect(()=>{if(friendCode)setShowAccount(true);},[friendCode]);
+  const profileRoute=route==='#profile'||!!friendCode;
 
   useEffect(()=>{
     const changed=()=>{
@@ -4579,7 +4616,15 @@ function App(){
   const teamId=onlineTeam&&!TEAM_MODES.includes(onlineTeam)?onlineTeam:null;
   const teamEntry=onlineTeam?(teamId?null:onlineTeam):null;
   const watchToken=/^#watch-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(route)?.[1];
-  if(watchToken) body=html`<${WatchRoom} key=${watchToken} token=${watchToken} onExit=${()=>openGame(null)}/>`;
+  const returnRoute=accountReturn.current;
+  const previousGame=gameFromHash(returnRoute||'');
+  const previousRoom=previousGame?roomInvite(previousGame,returnRoute):null;
+  if(profileRoute) body=html`<${AccountPanel} key=${friendCode||'profile'} user=${account} prefs=${prefs}
+    applyPrefs=${value=>setPrefs({...PREF_DEF,...value})} initialCode=${friendCode}
+    mode=${Object.keys(DB_ROOM_MODES).find(key=>DB_ROOM_MODES[key]===previousGame)} room=${previousRoom}
+    onJoin=${(target,code)=>openGame(target+'-'+code)}
+    onReturn=${previousRoom?()=>openGame(returnRoute.slice(1)):null}/>`;
+  else if(watchToken) body=html`<${WatchRoom} key=${watchToken} token=${watchToken} onExit=${()=>openGame(null)}/>`;
   else if(resultRoute) body=html`<${PublicResult} route=${route} onExit=${()=>openGame(null)}/>`;
   else if(onlineTeam&&cat.status==='ready') body=html`<${OnlineTeam} key=${onlineTeam} id=${teamId} mode=${teamEntry} onOpen=${openGame} onExit=${()=>openGame(teamEntry)}/>`;
   else if(onlineTeam) body=cat.status==='error'?html`<${CatalogError} err=${cat.err} onRetry=${loadCat}/>`:html`<${CatalogLoading}/>`;
@@ -4603,11 +4648,6 @@ function App(){
   return html`<${PrefCtx.Provider} value=${game==='builds'?{...prefs,nameLang:'ru',descLang:'ru'}:prefs}><${TipHost}>
     ${prefs.theme==='winter'&&prefs.snow!==false&&prefs.anim!==false?html`<${WinterSnow}/>`:null}
     <div className="shell">
-      ${showAccount?html`<${AccountPanel} user=${account} prefs=${prefs}
-        applyPrefs=${value=>setPrefs({...PREF_DEF,...value})} initialCode=${friendCode}
-        mode=${Object.keys(DB_ROOM_MODES).find(key=>DB_ROOM_MODES[key]===game)} room=${game?roomInvite(game):null}
-        onJoin=${(target,code)=>{setShowAccount(false);openGame(target+'-'+code);}}
-        onClose=${()=>setShowAccount(false)}/>`:null}
       ${showRules ? html`<${RulesModal} guide=${showRules==='guide'} onClose=${() => setShowRules(false)} onOpen=${mode=>{setShowRules(false);openGame(mode);}}/>` : null}
       ${showSet ? html`<${SettingsModal} onGuide=${()=>{setShowSet(false);setShowRules('guide');}} prefs=${prefs} setPrefs=${setPrefs} onClose=${() => setShowSet(false)}/>` : null}
       <header className="dg-top">
@@ -4615,7 +4655,7 @@ function App(){
           <span className="dg-brand-mark" aria-hidden="true">${prefs.theme==='winter'?html`<span className="dg-winter-mark">❄</span>`:html`<${Soul} size=${17}/>`}</span>Deadgames
         </button>
         ${game ? html`<nav className="dg-breadcrumb" aria-label="Текущий раздел"><a href="#" onClick=${event=>{event.preventDefault();openGame(null);}}>Главная</a><span aria-hidden="true"> / </span><span>${GAME_NAME[game]}</span></nav>` : null}
-        <div className="dg-actions"><button className="btn sm" onClick=${()=>setShowAccount(true)}>${account?'Профиль':'Аккаунт'}</button><button className="btn sm" onClick=${()=>setShowRules(true)}>Как играть</button>
+        <div className="dg-actions"><button className="btn sm" aria-current=${profileRoute?'page':undefined} onClick=${()=>{if(!profileRoute)accountReturn.current=route;openGame('profile');}}>${account?'Профиль':'Аккаунт'}</button><button className="btn sm" onClick=${()=>setShowRules(true)}>Как играть</button>
           <button className="gear" onClick=${()=>setShowSet(true)} aria-label="Настройки" title="Настройки"><${GearIcon}/></button></div>
       </header>
       ${cat.stale ? html`<div className="panel p-3 mb-3 flex flex-wrap items-center justify-between gap-2"><span className="muted" style=${{fontSize:'13px'}}>Не удалось обновить каталог. Используется сохранённая копия от ${new Date(cat.t).toLocaleDateString('ru-RU')}.</span><button className="btn sm" onClick=${loadCat}>Обновить</button></div>` : null}
@@ -4623,7 +4663,7 @@ function App(){
         <a className="btn sm" href=${'#team-'+game}>Командный формат 2×2 / 3×3</a>
         <a className="btn sm ml-2" href=${'#team-online-'+game}>Командный онлайн</a>
       </div>`:null}
-      <div key=${game || 'hub'} className="view-in" data-game=${watchToken?'watch':game||'hub'}>${body}</div>
+      <div key=${profileRoute?'profile':game||'hub'} className="view-in" data-game=${watchToken?'watch':game||'hub'}>${body}</div>
       <${Footer}/>
     </div>
   <//><//>`;
