@@ -413,7 +413,7 @@ body.no-anim .rl-wheel{animation:none}
 .series-controls:not(.series-row)>*+*{margin-top:8px}
 @media(max-width:480px){.series-actions .btn,.series-controls>.btn{min-height:44px}}
 </style>
-<link rel="stylesheet" href="deadgames-redesign.css?v=20261204-matchmaking-presets">
+<link rel="stylesheet" href="deadgames-redesign.css?v=20261204-classic-filters">
 </head>
 <body>
 
@@ -1422,13 +1422,16 @@ function Composer({seat, round, settings, receiverName, ownedIds, haveIds, banne
       ${fixed ? html`<${TierChip} tier=${fixed}/>` : null}
     </div>
     ${!fixed ? html`<div className="dg-tiers" role="group" aria-label="Тир предметов">
-        <span className="dg-tiers-label" aria-hidden="true">Тир</span>
         ${[1, 2, 3, 4].map(t => {
           const av = availableOfTier(t, unavailable).length;
+          const total = ITEMS.filter(item => item.tier === t).length;
           return html`<button key=${t} className=${cx('tierb', tier === t && 'on')} style=${{'--tc':'var(--t' + t + ')'}}
-            aria-label=${ROMAN[t]+' Тир '+t} aria-pressed=${tier===t} disabled=${av === 0 && !sel.some(id => BY_ID[id].tier === t)} onClick=${() => setTier(t)}>
-            <span className="tb-n">${ROMAN[t]}</span>
-            <small className="num"><${Soul}/> ${TIER_PRICE[t]}</small>
+            aria-describedby=${'draft-tier-details-'+seat+'-'+t} aria-label=${ROMAN[t]+' Тир '+t} aria-pressed=${tier===t} disabled=${av === 0 && !sel.some(id => BY_ID[id].tier === t)} onClick=${() => setTier(t)}>
+            <span className="tb-n" aria-hidden="true">${ROMAN[t]}</span>
+            <strong className="tb-t">Тир ${t}</strong>
+            <span className="tb-p num"><${Soul}/> ${TIER_PRICE[t]}</span>
+            <span className="tb-bar" aria-hidden="true"><i style=${{width:(total?100*av/total:0)+'%'}}></i></span>
+            <small id=${'draft-tier-details-'+seat+'-'+t}>Доступно ${av} из ${total}</small>
           </button>`;
         })}
     </div>` : null}

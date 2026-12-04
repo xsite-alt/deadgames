@@ -719,42 +719,29 @@ button.seg-b.on { background: var(--dg-raised); border-color: var(--goldDim); co
 .dg-inventory .slot { border-radius: 6px; clip-path: none; }
 .dg-inventory .slot .ico { object-fit: contain; }
 .dg-draft-catalog { display: grid; gap: 11px; }
-.dg-tiers,.dg-catalog-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.dg-catalog-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
 .dg-catalog-filters input { flex: 1 1 215px; min-width: 0; }
-.dg-tiers-label { color: var(--muted); font-size: 13px; }
-.dg-tiers .tierb {
-  display: inline-flex;
-  align-items: center;
+.dg-tiers {
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
   gap: 6px;
-  width: auto;
-  min-width: 42px;
-  min-height: 37px;
-  padding: 5px 9px;
-  border: 1px solid var(--edge2);
-  border-radius: 8px;
-  background: var(--bg2);
-  clip-path: none;
-  color: var(--text);
+  max-width: 440px;
 }
-.dg-tiers .tierb.on { background: var(--dg-raised); border-color: var(--tc); box-shadow: none; filter: none; }
-.dg-tiers .tb-n { position: static; transform: none; opacity: 1; color: var(--tc); font: 750 13px/1 var(--f-body); }
-.dg-tiers .tierb small { font-size: 12px; color: var(--muted); }
+.dg-tiers .tierb {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  padding: 5px 8px;
+}
+.dg-tiers .tb-n { right: 4px; top: -3px; font-size: 34px; }
+.dg-tiers .tb-t { position: relative; font-size: 13px; }
+.dg-tiers .tb-p { position: relative; display: flex; align-items: center; gap: 3px; font-size: 11px; margin: 0; }
+.dg-tiers .tb-bar { height: 2px; margin: 2px 0 0; }
+.dg-tiers .tierb small { font-size: 10px; line-height: 1.15; color: var(--muted); }
 .dg-draft-catalog .tabs { gap: 5px; }
-.dg-draft-catalog .tab {
-  min-width: 36px;
-  min-height: 37px;
-  height: auto;
-  padding-inline: 8px;
-  border: 1px solid var(--edge2);
-  border-radius: 8px;
-  clip-path: none;
-  background: var(--bg2);
-  color: var(--text);
-  opacity: 1;
-  font-size: 12px;
+@media (max-width: 420px) {
+  .dg-tiers { grid-template-columns: repeat(2,minmax(0,1fr)); max-width: 100%; }
 }
-.dg-draft-catalog .tab.on { background: var(--dg-raised); border-color: var(--goldDim); }
-.dg-draft-catalog .tab:not(.on) .tl { display: inline; }
 .dg-draft-tray {
   position: sticky;
   top: 6px;
@@ -781,51 +768,6 @@ button.seg-b.on { background: var(--dg-raised); border-color: var(--goldDim); co
   justify-content: initial;
 }
 .dg-draft-catalog .cgrid .card { --cw: 100px; width: 100%; min-width: 0; }
-.dg-draft-catalog .cgrid .card,
-.dg-draft-catalog .cgrid .card:not(.banned):hover { filter: none; transform: none; scale: none; }
-.dg-draft-catalog .cgrid .face {
-  clip-path: none;
-  border: 1px solid var(--edge2);
-  border-top-color: var(--tc);
-  border-radius: 10px;
-  overflow: hidden;
-  background: linear-gradient(155deg,var(--panel2),var(--bg2));
-}
-.dg-draft-catalog .cgrid .face-in { clip-path: none; inset: 0; background: transparent; }
-.dg-draft-catalog .cgrid .card.sel .face,
-.dg-draft-catalog .cgrid .card:not(.banned):hover .face { border-color: var(--gold2); }
-.dg-draft-catalog .cgrid .c-art {
-  inset: 23% 24% 30%;
-  padding: 1px;
-  border: 1px solid color-mix(in srgb,var(--tc) 35%,transparent);
-  border-radius: 8px;
-  background: color-mix(in srgb,var(--tc) 13%,#eee0cd);
-}
-.dg-draft-catalog .cgrid .c-art .ico { object-fit: contain; }
-.dg-draft-catalog .cgrid .c-tier {
-  inset: 5px auto auto 6px;
-  display: block;
-  width: auto;
-  aspect-ratio: auto;
-  clip-path: none;
-  padding: 2px 4px;
-  border: 1px solid var(--tc);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--tc);
-  font: 750 10px/1 var(--f-body);
-  text-shadow: none;
-}
-.dg-draft-catalog .cgrid .c-price { inset: 4px 4px auto auto; background: transparent; }
-.dg-draft-catalog .cgrid .c-name {
-  padding: 1px 5px;
-  color: var(--text);
-  font-size: 12px;
-  word-break: normal;
-  overflow-wrap: anywhere;
-}
-.dg-draft-catalog .cgrid .tag { font-size: 9px; max-width: 100%; }
-.dg-draft-catalog .cgrid .c-badge { display: none; }
 .dg-draft-main .back {
   border: 1px solid var(--goldDim);
   border-radius: 13px;
@@ -971,13 +913,11 @@ button.seg-b.on { background: var(--dg-raised); border-color: var(--goldDim); co
   .dg-draft-catalog { padding: 10px; }
   .dg-draft-catalog .cgrid { grid-template-columns: repeat(3,minmax(0,1fr)); }
   .dg-draft-catalog .cgrid .card { --cw: 83px; scroll-margin-top: 96px; }
-  .dg-draft-catalog .cgrid .c-name { font-size: 11px; }
   .dg-draft-tray { top: 4px; }
   .dg-tray-slots { gap: 4px; }
   .dg-tray-slots .card,.dg-tray-slots .trayslot { width: clamp(38px,13vw,54px); }
   .dg-tray-tools { gap: 2px; flex-direction: column; }
   .dg-tray-tools .btn { min-height: 37px; padding-inline: 8px; }
-  .dg-tiers .tierb small,.dg-tiers-label { display: none; }
   .dg-draft-main .draft-trio .card { --cw: 88px; }
   .dg-match-heading .step { font-size: 11px; }
 }
