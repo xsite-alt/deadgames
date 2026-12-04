@@ -23,6 +23,8 @@ function dgError(e){
   const m=e?.message||String(e);
   if(m==='SERIES_NOT_READY') return 'Состояние серии обновилось. Проверь счёт и продолжи с экрана серии.';
   if(m==='SERIES_ACTION_REQUIRED') return 'Подтвердите результат и продолжите игру с экрана серии.';
+  if(m==='INVALID_BAN') return 'Этот предмет недоступен для бана или решение уже принято.';
+  if(m==='INVALID_SEALED_BID') return 'Укажи целую сумму от $1 до оставшегося бюджета.';
   if(!navigator.onLine) return 'Нет подключения к интернету';
   if(e instanceof TypeError||/failed to fetch|networkerror|load failed|aborterror/i.test(m)) return 'Не удалось связаться с сервером. Попробуй ещё раз.';
   return ({ROOM_FULL:'Комната уже заполнена',ROOM_NOT_FOUND:'Комната не найдена',ROOM_STARTED:'Матч уже идёт. В него могут вернуться только участники.',NOT_MEMBER:'Эта сессия не входит в комнату.',AUTH_REQUIRED:'Не удалось восстановить гостевую сессию. Обнови страницу.',INVALID_HERO:'Выбор героя уже принят или недоступен.',INVALID_RESULT:'Результат уже записан или недоступен.',INVALID_REPLACEMENT:'Эта замена уже недоступна.',INVALID_CARD:'Эта карта уже недоступна.',INVALID_VOTE:'Этот голос недоступен.',CATALOG_MISMATCH:'Версии каталога различаются. Обнови страницу.',INVALID_CONFIG:'Настройки или версия каталога не поддерживаются сервером.',INVALID_BUILD:'Сборка не прошла проверку сервера.',INVALID_CARDS:'Выбери три доступные карты.',INVALID_BID:'Ставка должна быть выше текущей и укладываться в бюджет.',INVALID_ITEM:'Этот предмет уже участвовал в торгах или недоступен.',QUESTION_POOL_EMPTY:'Не удалось подобрать вопросы из каталога.',INVALID_ROUND:'Раунд уже сменился.',STALE_REVISION:'Состояние изменилось. Попробуй ещё раз.',INVALID_PHASE_OR_ACTION:'Это действие сейчас недоступно.',ROOM_LIMIT:'Слишком много созданных комнат. Попробуй позже.'})[m]||(e?.code?'Сервер не принял запрос. Попробуй ещё раз.':m);
@@ -86,6 +88,7 @@ async function dgSideRead(mode,code,user){
     snapshot.hero={...snapshot.hero,pick:{...snapshot.hero.pick,[me]:own.hero_pick}};
   }
   if(own.answer && snapshot.phase==='play') snapshot.ans={[me]:own.answer};
+  if(snapshot.phase==='sealed_bid') snapshot.mySealedAmount=own.sealed_amount;
   return room;
 }
 
